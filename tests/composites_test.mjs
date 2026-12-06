@@ -122,6 +122,13 @@ const parTick = P => { const h = {}; P.prices.forEach((p, k) => { h[Math.round(p
   assert.equal(DT.rects.filter(x => x.c === rA.pocC).length, 1, 'une rangée POC');
   assert.ok(DT.rects.some(x => x.c === rA.couleurVA) && DT.rects.some(x => x.c === rA.couleur), 'Value Area et hors Value Area');
   assert.ok(!dessin(A, g(), Object.assign({}, rA, { profil: false, pocL: false, vaL: false, etiq: false, legende: false })).rects.length, 'tout se décoche');
+  // Zero volume line: off by default; on, one vertical segment at the profile's backing edge over its price range.
+  assert.ok(!DA.traits.some(x => x.o.couleur === rA.zeroLC), 'ligne du volume zéro éteinte par défaut');
+  const zero = Dx => Dx.traits.filter(x => x.o.couleur === rA.zeroLC);
+  const Z = zero(dessin(B, g(), Object.assign(defaut(B), { seances: N, rangee: 1, zeroL: true })));
+  assert.equal(Z.length, 1, 'un trait de volume zéro');
+  assert.ok(Z[0].p[0][0] === 880 && Z[0].p[1][0] === 880, 'au bord du profil décalé : ' + Z[0].p[0][0]);
+  assert.ok(Z[0].p[0][1] >= 0 && Z[0].p[1][1] <= g().cadre.bas && Z[0].p[1][1] > Z[0].p[0][1], 'sur la hauteur du profil, dans le cadre');
   const D4 = dessin(A, g(), Object.assign({}, rA, { rangee: 4 }));
   assert.ok(D4.rects.length < DA.rects.length && D4.rects.every(x => x.h >= 19), 'rangées de quatre ticks : moins de rectangles, plus hauts');
 }
