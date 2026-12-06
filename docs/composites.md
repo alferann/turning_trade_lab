@@ -38,6 +38,7 @@ Ce que ça change pour la décision : une cible ou une zone de réaction tirée 
 | Couleurs et opacités | Acheteurs, vendeurs, hors Value Area, Value Area, rangée du POC ; opacité relative hors Value Area | vert, rose, gris, bleu, orange ; 0,4 |
 | Lignes depuis | Le profil seulement, ou le bord gauche du graphe | le profil |
 | Ligne POC, lignes VAH et VAL | Couleur, style, épaisseur, opacité | orange plein, bleu en tirets |
+| Ligne du volume zéro | Trait vertical au bord où le profil s'adosse, là où le volume vaut zéro, sur la hauteur du profil : repère utile quand le composite est décalé du bord droit. Couleur, style, épaisseur, opacité | non (gris, plein) |
 | Étiquettes | Prix des niveaux | oui |
 | Légende | Ligne en haut à droite : séances couvertes, ou pourquoi le composite est masqué | oui |
 
@@ -91,6 +92,7 @@ What it changes for a decision: a target or reaction zone taken from a horizon b
 | Colors and opacities | Buyers, sellers, outside the value area, value area, POC row; relative opacity outside the value area | green, pink, grey, blue, orange; 0.4 |
 | Lines from | The profile only, or the chart's left edge | the profile |
 | POC line, VAH and VAL lines | Color, style, width, opacity | solid orange, dashed blue |
+| Zero volume line | Vertical line at the edge the profile rests on, where volume is zero, over the profile's height: a reference when the composite is offset from the right edge. Color, style, width, opacity | off (grey, solid) |
 | Labels | Level prices | on |
 | Legend | Line top right: sessions covered, or why the composite is hidden | on |
 

@@ -42,6 +42,7 @@ var EN = {
 EN['Histogramme' + FILET] = 'Histogram' + FILET;
 EN['Ligne POC' + FILET] = 'POC line' + FILET;
 EN['Lignes VAH et VAL' + FILET] = 'VAH and VAL lines' + FILET;
+EN['Ligne du volume zéro' + FILET] = 'Zero volume line' + FILET;
 ['A', 'B', 'C', 'D'].forEach(function(l){
   var fr = DESC.fr + l + DESC_FIN.fr, en = DESC.en + l + DESC_FIN.en, suffixe = ' (extensions/' + FICHIER + ')';
   EN['Composite de volume · ' + l] = 'Volume Composite · ' + l;
@@ -246,6 +247,12 @@ function dessine(C, rang, g, r){
     else { peindre(c, Q.hors, r.couleur, r.opac); peindre(c, Q.va, r.couleurVA, r.opacVA); peindre(c, Q.poc, r.pocC, r.pocO); }
     c.globalAlpha = 1;
   }
+  if(r.zeroL && P.prices.length){
+    // Du haut au bas du profil, rangees comprises, rogne au cadre.
+    var pz = [P.prices[0], P.prices[P.prices.length - 1]], yz1 = g.y(Math.max(pz[0], pz[1]) + pas / 2), yz2 = g.y(Math.min(pz[0], pz[1]) - pas / 2);
+    var za = Math.max(F.haut, Math.min(yz1, yz2)), zb = Math.min(F.bas, Math.max(yz1, yz2));
+    if(zb > za) g.trait([[xR, za], [xR, zb]], {couleur:r.zeroLC, epaisseur:+r.zeroLE || 1, pointille:POINTILLE[r.zeroLT] || null, opacite:+r.zeroLO});
+  }
   var x0 = r.lignes === 'gauche' ? F.gauche : xR - W, yp = g.y(P.poc), yh = g.y(P.vah), yl = g.y(P.val);
   if(r.pocL) g.trait([[x0, yp], [xR, yp]], {couleur:r.pocLC, epaisseur:+r.pocLE || 1.5, pointille:POINTILLE[r.pocLT] || null, opacite:+r.pocLO});
   if(r.vaL && aVA) g.trait([[x0, yh], [xR, yh], [NaN, NaN], [x0, yl], [xR, yl]], {couleur:r.vaLC, epaisseur:+r.vaLE || 1, pointille:POINTILLE[r.vaLT] || null, opacite:+r.vaLO});
@@ -287,6 +294,12 @@ function reglages(seances, decal){
     {k:'vaLT',     label:'Style', type:'select', defaut:'tirets', options:STYLES},
     {k:'vaLE',     label:'Épaisseur', type:'number', defaut:1, min:0.5, max:5, pas:0.5},
     {k:'vaLO',     label:'Opacité', type:'number', defaut:0.9, min:0, max:1, pas:0.05},
+    // Trait vertical au bord d'adossement, la ou le volume vaut zero : repere du profil decale du bord droit.
+    {k:'zeroL',    label:'Ligne du volume zéro' + FILET, type:'check', defaut:false},
+    {k:'zeroLC',   label:'Couleur', type:'color', defaut:'#8a929c'},
+    {k:'zeroLT',   label:'Style', type:'select', defaut:'plein', options:STYLES},
+    {k:'zeroLE',   label:'Épaisseur', type:'number', defaut:1, min:0.5, max:5, pas:0.5},
+    {k:'zeroLO',   label:'Opacité', type:'number', defaut:0.8, min:0, max:1, pas:0.05},
     {k:'etiq',     label:'Étiquettes', type:'check', defaut:true},
     {k:'legende',  label:'Légende', type:'check', defaut:true}
   ];
