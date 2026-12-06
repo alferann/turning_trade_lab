@@ -57,6 +57,10 @@ VWAP ancré au choix sur la séance US (RTH), Asie, Europe, la journée, la sema
 
 PP, R1 à R3 et S1 à S3 journaliers, hebdomadaires et mensuels, chaque période allumée par sa case à cocher et tracée dans sa couleur, en marches sur l'historique. Formule classique, Fibonacci, Camarilla, Woodie ou DeMark, calcul possible sur RTH seul, réglages communs alignés sur l'étude « Points pivots » de TT 1.0. Une semaine ou un mois précédent incomplet dans l'historique ne donne pas de pivots. Prise en main : [`docs/pivots.md`](docs/pivots.md).
 
+### Initial Balance, `initial_balance.js`
+
+Haut et bas des N premières minutes de la séance en cours, RTH (09:30 New York) ou ETH (18:00), zone comprise, en formation pendant la fenêtre ; noms IBH/IBL ou ORH/ORL, haut et bas de la nuit (OVH, OVL) en option, étiquettes à gauche. Masqué si la fenêtre n'est pas chargée en entier. Prise en main : [`docs/initial_balance.md`](docs/initial_balance.md).
+
 ### Nœuds du profil de volume, `noeuds_volume.js`
 
 HVN, LVN, ledges et shelves détectés sur les profils que dessinent les panneaux de profil de volume du graphe (SVP séance, CVP fenêtre visible, CMP composite N séances), mêmes rangées que TT, tracés en zones étiquetées. Sommets par proéminence, creux par hauteur des murs, ledges par rapport de volume entre les deux côtés d'une limite, shelves en paliers plats adossés à un ledge. Prise en main : [`docs/noeuds_volume.md`](docs/noeuds_volume.md).
