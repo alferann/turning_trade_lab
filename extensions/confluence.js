@@ -442,7 +442,7 @@ anglais(EN);
 var def = {
   id:'confluence',
   nom:'Confluence Scanner',
-  famille:'Zones',
+  famille:'Niveaux',
   desc:DESC,
   graphes:['bougies','footprint'],
   reglages:[

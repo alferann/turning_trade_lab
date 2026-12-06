@@ -23,13 +23,14 @@ vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defs.push(d); retur
 assert.equal(defs.length, 1);
 const E = defs[0];
 assert.equal(E.id, 'pivots', 'id stable');
+assert.equal(E.nom, 'Points pivots Pro', 'named apart from TT 1.0 built-in study');
 const defaut = Object.fromEntries(E.reglages.map(x => [x.k, x.defaut]));
 const avec = o => Object.assign({}, defaut, o);
 
-const rec = [];
+const rec = [], tags = [];
 const g = (B = bars, seance = 'eth', premiere = B.length - 300) => ({ n: B.length, premiere, derniere: B.length - 1, tick: 0.25, seance, sym: 'ES', tf: 1, echelle: 1,
   cadre: { gauche: 0, droite: 1e6, haut: 0, bas: 500 }, barre: i => B[i] || null, x: i => i, y: v => v,
-  trait(p, o) { rec.push({ k: 'trait', p, o }); }, texte(x, y, s, o) { rec.push({ k: 'texte', x, y, s, o }); }, ligne() {}, zone() {}, etiquette() {} });
+  trait(p, o) { rec.push({ k: 'trait', p, o }); }, texte(x, y, s, o) { rec.push({ k: 'texte', x, y, s, o }); }, ligne() {}, zone() {}, etiquette(p, o) { tags.push({ p, o }); } });
 
 const proche = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ' : ' + a + ' vs ' + b);
 const hlc = bs => ({ H: Math.max(...bs.map(b => b.h)), L: Math.min(...bs.map(b => b.l)), C: bs[bs.length - 1].c, O: bs[0].o });
@@ -143,6 +144,16 @@ const de = (B, f) => hlc(B.filter(f));
   assert.equal(T.filter(t => t.o.epaisseur === 1.5).length, 1, 'PP plus épais');
   assert.deepEqual(rec.filter(x => x.k === 'texte').map(x => x.s).sort(), ['PP', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3']);
 
+  // Settings shared with TT 1.0's points-pivots.js: level count, thickness, tick rounding, gutter tags.
+  assert.ok(T.every(t => t.p[0][1] % 0.25 === 0), 'niveaux au pas de l\'instrument');
+  assert.deepEqual(tags.map(t => t.o.texte).sort(), ['PP', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3'], 'gouttière : période en cours');
+  assert.deepEqual(tags.map(t => t.p).sort(), T.map(t => t.p[0][1]).sort(), 'gouttière : mêmes prix que les traits');
+  rec.length = 0; tags.length = 0; E.dessine(g(barsK), avec({ niveaux: '1', etiquettes: false }));
+  assert.deepEqual(rec.filter(x => x.k === 'texte').map(x => x.s).sort(), ['PP', 'R1', 'S1'], 'R1 et S1 seuls');
+  assert.equal(tags.length, 0, 'sans étiquettes de gouttière');
+  rec.length = 0; E.dessine(g(barsK), avec({ epais: 2 }));
+  assert.deepEqual([...new Set(rec.filter(x => x.k === 'trait').map(t => t.o.epaisseur))].sort(), [2, 3], 'épaisseur, PP 1,5 fois');
+
   rec.length = 0; E.dessine(g(barsK), avec({ etiq: false }));
   assert.equal(rec.filter(x => x.k === 'texte').length, 0, 'sans étiquettes');
   rec.length = 0; E.dessine(g(barsK), avec({ jour: false }));
@@ -168,7 +179,7 @@ const de = (B, f) => hlc(B.filter(f));
   assert.ok(rec.filter(x => x.o.couleur !== '#000002').every(x => x.o.opacite === 1), 'autres périodes opaques');
 
   // Settings panel: one sub-section per period, opened by a checkbox, then its colour and opacity.
-  assert.deepEqual(Array.from(E.reglages.filter(x => x.type === 'check'), x => x.k), ['rth', 'etiq', 'jour', 'sem', 'mois']);
+  assert.deepEqual(Array.from(E.reglages.filter(x => x.type === 'check'), x => x.k), ['rth', 'etiquettes', 'etiq', 'jour', 'sem', 'mois']);
   assert.deepEqual(['jour', 'sem', 'mois'].map(k => E.reglages[E.reglages.findIndex(x => x.k === k) + 1].k), ['jourC', 'semC', 'moisC']);
   assert.deepEqual(['jour', 'sem', 'mois'].map(k => E.reglages[E.reglages.findIndex(x => x.k === k) + 2].k), ['jourO', 'semO', 'moisO']);
 }

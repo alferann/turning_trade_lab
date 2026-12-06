@@ -1,4 +1,4 @@
-# Points pivots · prise en main
+# Points pivots Pro · prise en main
 
 *English version below.*
 
@@ -7,6 +7,8 @@
 ## En deux mots
 
 Les points pivots journaliers, hebdomadaires et mensuels, chacun allumé ou éteint par sa case à cocher et tracé dans sa couleur. Chaque période porte les pivots tirés de la période précédente, tracés en marches sur ses propres barres : on relit l'historique comme il se présentait en séance. Cinq formules au choix : classique, Fibonacci, Camarilla, Woodie, DeMark.
+
+Turning Trade 1.0 livre sa propre étude « Points pivots » (une période et trois variantes par instance). Celle-ci s'appelle « Points pivots Pro », range ses niveaux dans la famille Niveaux et reprend les libellés, options et défauts des réglages qu'elle partage avec celle de TT : variante, nombre de résistances et supports, étiquettes dans la gouttière, épaisseur. Pour les variantes communes, les niveaux sont les mêmes, posés au pas de l'instrument.
 
 ## Un peu de maths
 
@@ -31,8 +33,9 @@ Ce que ça change pour la décision : des niveaux connus d'avance pour placer ci
 ## Lire le graphe
 
 - **Segments horizontaux**, un par niveau et par période, sur les barres de la période. La période en cours se prolonge jusqu'au bord droit.
-- **PP plus épais** que les résistances et supports, tous dans la couleur et l'opacité de la période, étiquettes comprises.
-- **Étiquettes** au début de chaque segment : `PP`, `R1`… pour le journalier, `wPP`, `wR1`… pour l'hebdomadaire, `mPP`, `mR1`… pour le mensuel.
+- **PP une fois et demie plus épais** que les résistances et supports, tous dans la couleur et l'opacité de la période, étiquettes comprises. Chaque niveau est arrondi au pas de l'instrument.
+- **Étiquettes dans la gouttière** des prix, pour la période en cours de chaque type.
+- **Étiquettes sur le graphe** au début de chaque segment : `PP`, `R1`… pour le journalier, `wPP`, `wR1`… pour l'hebdomadaire, `mPP`, `mR1`… pour le mensuel.
 - Le mensuel se dessine sous l'hebdomadaire, lui-même sous le journalier.
 
 ## Configurer
@@ -41,9 +44,12 @@ Les réglages généraux, puis une sous-section par période ouverte par sa case
 
 | Réglage | Rôle | Défaut |
 |---|---|---|
-| Formule | Classique, Fibonacci, Camarilla, Woodie, DeMark | classique |
+| Variante | Classique, Fibonacci, Camarilla, Woodie, DeMark | classique |
+| Résistances et supports | R1 et S1, R1 à R2 et S1 à S2, ou R1 à R3 et S1 à S3 (DeMark n'a que R1 et S1) | R1 à R3, S1 à S3 |
 | Calcul sur RTH seul (graphe ETH) | H, L, C et O de la période précédente lus sur 09:30–16:00 New York seulement | décochée |
-| Étiquettes | Noms des niveaux au début des segments | cochée |
+| Étiquettes dans la gouttière | Noms des niveaux de la période en cours dans la gouttière des prix | cochée |
+| Étiquettes sur le graphe | Noms des niveaux au début des segments | cochée |
+| Épaisseur | Épaisseur des résistances et supports, de 0,5 à 3 ; le PP fait une fois et demie | 1 |
 | **Pivots journaliers** | Case à cocher : affiche ou masque les pivots de la séance | cochée |
 | Couleur | Couleur des pivots journaliers | bleu |
 | Opacité | Opacité des traits et étiquettes des pivots journaliers, de 0,05 à 1 | 1 |
@@ -64,13 +70,15 @@ Les réglages généraux, puis une sous-section par période ouverte par sa case
 
 ---
 
-# Pivot Points · getting started
+# Pivot Points Pro · getting started
 
 > **Disclaimer.** This study is a work in constant progress: it is not perfect, its values depend on the bars loaded in the chart. It never replaces your own judgment or your visual reading of the chart. It suggests, you decide.
 
 ## In short
 
 Daily, weekly and monthly pivot points, each turned on or off by its checkbox and drawn in its own colour. Each period carries the pivots derived from the previous period, drawn as steps over its own bars: history reads as it looked live. Five formulas to choose from: classic, Fibonacci, Camarilla, Woodie, DeMark.
+
+Turning Trade 1.0 ships its own "Pivot points" study (one period and three variants per instance). This one is called "Pivot Points Pro", sits in the Levels family and uses the same labels, options and defaults for the settings it shares with TT's: variant, number of resistances and supports, tags in the price gutter, thickness. For the shared variants, levels are the same, set on the instrument's tick.
 
 ## A bit of math
 
@@ -95,8 +103,9 @@ What it changes for the decision: levels known in advance to place targets, stop
 ## Reading the chart
 
 - **Horizontal segments**, one per level and period, over the period's bars. The current period extends to the right edge.
-- **PP thicker** than resistances and supports, all in the period's colour and opacity, labels included.
-- **Labels** at the start of each segment: `PP`, `R1`… for daily, `wPP`, `wR1`… for weekly, `mPP`, `mR1`… for monthly.
+- **PP one and a half times thicker** than resistances and supports, all in the period's colour and opacity, labels included. Each level is rounded to the instrument's tick.
+- **Tags in the price gutter** for the current period of each type.
+- **Labels on the chart** at the start of each segment: `PP`, `R1`… for daily, `wPP`, `wR1`… for weekly, `mPP`, `mR1`… for monthly.
 - Monthly is drawn under weekly, itself under daily.
 
 ## Settings
@@ -105,9 +114,12 @@ General settings, then one sub-section per period opened by its checkbox, follow
 
 | Setting | Role | Default |
 |---|---|---|
-| Formula | Classic, Fibonacci, Camarilla, Woodie, DeMark | classic |
+| Variant | Classic, Fibonacci, Camarilla, Woodie, DeMark | classic |
+| Resistances and supports | R1 and S1, R1 to R2 and S1 to S2, or R1 to R3 and S1 to S3 (DeMark has only R1 and S1) | R1 to R3, S1 to S3 |
 | Computed on RTH only (ETH chart) | H, L, C and O of the previous period read on 09:30–16:00 New York only | unchecked |
-| Labels | Level names at the start of segments | checked |
+| Tags in the price gutter | Level names of the current period in the price gutter | checked |
+| Labels on the chart | Level names at the start of segments | checked |
+| Thickness | Thickness of resistances and supports, from 0.5 to 3; the PP is one and a half times that | 1 |
 | **Daily pivots** | Checkbox: shows or hides the session pivots | checked |
 | Color | Colour of the daily pivots | blue |
 | Opacity | Opacity of the daily pivots lines and labels, from 0.05 to 1 | 1 |

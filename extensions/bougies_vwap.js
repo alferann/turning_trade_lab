@@ -246,7 +246,7 @@ for(var k1 = 1; k1 <= NA; k1++){
 HFQExt.etude({
   id:'bougies-vwap',
   nom:'Bougies hors bande VWAP',
-  famille:'VWAP',
+  famille:'Prix',
   desc:DESC,
   graphes:['bougies'],
   reglages:reglages,

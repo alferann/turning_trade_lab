@@ -15,7 +15,7 @@ var DESC = 'Le prix le plus échangé de chaque barre, en trait sur la largeur d
 var DESC_EN = 'The most traded price of each bar, as a line across the candle body, in one color or tinted by the delta.';
 var EN = {
   'POC par barre':'Bar POC', 'Teinter selon le delta':'Tint by delta',
-  'Delta acheteur':'Buyer delta', 'Delta vendeur':'Seller delta'
+  'Delta acheteur':'Buy delta', 'Delta vendeur':'Sell delta'
 };
 EN[DESC] = DESC_EN;
 EN[DESC + ' (extensions/poc_barre.js)'] = DESC_EN + ' (extensions/poc_barre.js)';

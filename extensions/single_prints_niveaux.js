@@ -420,7 +420,7 @@ function borne(g, deb, fin, x){
 HFQExt.etude({
   id:'single-prints-niveaux',
   nom:'Niveaux de single prints',
-  famille:'Profil',
+  famille:'Niveaux',
   desc:DESC,
   graphes:['profil','bougies','footprint'],
 

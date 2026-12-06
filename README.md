@@ -53,9 +53,9 @@ Sept familles de niveaux calculées sur le graphe, VWAP et écarts-types, profil
 
 VWAP ancré au choix sur la séance US (RTH), Asie, Europe, la journée, la semaine ISO ou le mois, avec jusqu'à six écarts-types libres (multiplicateur, couleur, épaisseur, style et opacité de remplissage pour chacun), réglés en sous-sections, et thèmes de couleurs. Les heures de séance suivent les sessions monde de TT ou se forcent dans le fuseau voulu. Six instances, de A à F, pour superposer plusieurs ancrages. Prise en main : [`docs/vwap_pro.md`](docs/vwap_pro.md).
 
-### Points pivots, `pivots.js`
+### Points pivots Pro, `pivots.js`
 
-PP, R1 à R3 et S1 à S3 journaliers, hebdomadaires et mensuels, chaque période allumée par sa case à cocher et tracée dans sa couleur, en marches sur l'historique. Formule classique, Fibonacci, Camarilla, Woodie ou DeMark, calcul possible sur RTH seul. Une semaine ou un mois précédent incomplet dans l'historique ne donne pas de pivots. Prise en main : [`docs/pivots.md`](docs/pivots.md).
+PP, R1 à R3 et S1 à S3 journaliers, hebdomadaires et mensuels, chaque période allumée par sa case à cocher et tracée dans sa couleur, en marches sur l'historique. Formule classique, Fibonacci, Camarilla, Woodie ou DeMark, calcul possible sur RTH seul, réglages communs alignés sur l'étude « Points pivots » de TT 1.0. Une semaine ou un mois précédent incomplet dans l'historique ne donne pas de pivots. Prise en main : [`docs/pivots.md`](docs/pivots.md).
 
 ### Nœuds du profil de volume, `noeuds_volume.js`
 
