@@ -29,8 +29,9 @@ var SEANCES = {sig:'', gen:0, n:0, der:'', J:[], prev:null, sess:0}, CACHE = {cl
 var DESC = 'PP, R1 à R3, S1 à S3 journaliers, hebdomadaires et mensuels, formule classique, Fibonacci, Camarilla, Woodie ou DeMark, une couleur par période.';
 var DESC_EN = 'Daily, weekly and monthly PP, R1 to R3, S1 to S3, classic, Fibonacci, Camarilla, Woodie or DeMark formula, one color per period.';
 var EN = {
-  'Points pivots':'Pivot Points', 'Formule':'Formula',
-  'Calcul sur RTH seul (graphe ETH)':'Computed on RTH only (ETH chart)'
+  'Points pivots Pro':'Pivot Points Pro', 'Variante':'Variant',
+  'Calcul sur RTH seul (graphe ETH)':'Computed on RTH only (ETH chart)',
+  'Étiquettes sur le graphe':'Labels on the chart'
 };
 EN['Pivots journaliers' + FILET] = 'Daily pivots' + FILET;
 EN['Pivots hebdomadaires' + FILET] = 'Weekly pivots' + FILET;
@@ -394,14 +395,19 @@ function sousSection(k, label, couleur){
 
 var def = {
   id:'pivots',
-  nom:'Points pivots',
-  famille:'Prix',
+  nom:'Points pivots Pro',
+  famille:'Niveaux',
   desc:DESC,
   graphes:['bougies','footprint'],
   reglages:[
-    {k:'formule', label:'Formule', type:'select', defaut:'classique', options:[['classique','Classique'],['fibonacci','Fibonacci'],['camarilla','Camarilla'],['woodie','Woodie'],['demark','DeMark']]},
+    // Libelles, options et defauts communs alignes sur l'etude « Points pivots » de TT 1.0 (points-pivots.js) ;
+    // les cles d'avant (formule, etiq) restent, pour garder les reglages enregistres.
+    {k:'formule', label:'Variante', type:'select', defaut:'classique', options:[['classique','Classique'],['fibonacci','Fibonacci'],['camarilla','Camarilla'],['woodie','Woodie'],['demark','DeMark']]},
+    {k:'niveaux', label:'Résistances et supports', type:'select', defaut:'3', options:[['1','R1 et S1'],['2','R1 à R2, S1 à S2'],['3','R1 à R3, S1 à S3']]},
     {k:'rth', label:'Calcul sur RTH seul (graphe ETH)', type:'check', defaut:false},
-    {k:'etiq', label:'Étiquettes', type:'check', defaut:true}
+    {k:'etiquettes', label:'Étiquettes dans la gouttière', type:'check', defaut:true},
+    {k:'etiq', label:'Étiquettes sur le graphe', type:'check', defaut:true},
+    {k:'epais', label:'Épaisseur', type:'number', defaut:1, min:0.5, max:3, pas:0.5}
   ].concat(sousSection('jour', 'Pivots journaliers', '#5aa9e6'), sousSection('sem', 'Pivots hebdomadaires', '#ffb347'), sousSection('mois', 'Pivots mensuels', '#e0567f')),
   calcul:calcul,
   outils:{niveaux:niveaux, ouvres:ouvres, ouvresEntre:ouvresEntre, semaine:semaine, complete:complete, finSeance:finSeance, joursDe:joursDe, joursAvant:joursAvant, minuteET:minuteET},
@@ -409,6 +415,9 @@ var def = {
     var P = calcul(g, r), F = g.cadre, e = g.echelle || 1;
     var deb = Math.max(0, g.premiere | 0), fin = Math.min(g.derniere | 0, (g.n | 0) - 1);
     if(fin < deb) return;
+    // Niveaux au pas de l'instrument et R/S limites au nombre choisi, comme l'etude de TT.
+    var tk = g.tick > 0 ? g.tick : 0, nR = Math.max(1, Math.min(3, Math.round(+r.niveaux || 3)));
+    var ep = Math.max(0.5, +r.epais || 1);
     for(var t = 0; t < PERIODES.length; t++){
       var T = PERIODES[t], L = P[T.k], col = r[T.k + 'C'], op = +r[T.k + 'O'];
       if(!r[T.k]) continue;
@@ -418,9 +427,12 @@ var def = {
         // La periode en cours se prolonge jusqu'au bord droit.
         var x0 = g.x(Math.max(p.deb, deb)), x1 = k === L.length - 1 ? F.droite : g.x(Math.min(p.fin, fin));
         for(var j = 0; j < p.niv.length; j++){
-          var y = g.y(p.niv[j][1]), nom = p.niv[j][0];
-          g.trait([[x0, y], [x1, y]], {couleur:col, opacite:op, epaisseur:nom === 'PP' ? 1.5 : 1});
+          var nom = p.niv[j][0];
+          if(nom !== 'PP' && +nom.charAt(1) > nR) continue;
+          var prix = tk ? Math.round(p.niv[j][1] / tk) * tk : p.niv[j][1], y = g.y(prix);
+          g.trait([[x0, y], [x1, y]], {couleur:col, opacite:op, epaisseur:nom === 'PP' ? 1.5 * ep : ep});
           if(r.etiq) g.texte(Math.max(x0, F.gauche) + 3 * e, y - 2 * e, T.p + nom, {couleur:col, opacite:op, taille:10, base:'bottom'});
+          if(r.etiquettes !== false && k === L.length - 1 && g.etiquette) g.etiquette(prix, {couleur:col, texte:T.p + nom});
         }
       }
     }

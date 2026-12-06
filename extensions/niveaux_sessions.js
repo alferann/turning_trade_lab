@@ -297,7 +297,7 @@ function notifier(S, g, r){
 HFQExt.etude({
   id:'niveaux-sessions',
   nom:'Hauts et bas des sessions précédentes',
-  famille:'Prix',
+  famille:'Niveaux',
   desc:DESC,
   graphes:['bougies','footprint'],
   reglages:[

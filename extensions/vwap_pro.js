@@ -550,7 +550,7 @@ function instance(lettre, d){
   var def = {
     id:'vwap-pro-' + lettre.toLowerCase(),
     nom:'VWAP Pro · ' + lettre,
-    famille:'VWAP',
+    famille:'Prix',
     desc:DESC.fr + lettre + DESC_FIN.fr,
     graphes:['bougies','footprint'],
     reglages:reglages(d),

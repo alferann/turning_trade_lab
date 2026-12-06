@@ -441,7 +441,7 @@ var NOTIF_ABS = {vu:{}, amorce:false}, NOTIF_REP = {vu:{}, amorce:false};
 var defAbs = {
   id:'absorption',
   nom:'Absorptions',
-  famille:'Flux',
+  famille:'Détecteurs',
   desc:DESC_ABS,
   graphes:['bougies','footprint'],
   reglages:[
@@ -526,7 +526,7 @@ function partages(){
 var defRep = {
   id:'absorption-reprise',
   nom:'Reprises après absorption',
-  famille:'Flux',
+  famille:'Détecteurs',
   desc:DESC_REP,
   graphes:['bougies','footprint'],
   reglages:[
