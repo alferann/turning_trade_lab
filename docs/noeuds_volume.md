@@ -46,6 +46,7 @@ Pour la décision : chercher les réactions aux bords (ledges, bords d'un HVN) p
 | Lissage (rangées) | L ; 0 pour le profil brut | 2 |
 | Opacité des zones | Remplissage ; 0 pour des traits seuls | 0,10 |
 | Étiquettes | Noms des nœuds au bord droit | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : chaque nœud dessiné, avec son nom | décochée |
 | Légende | Raison d'un profil masqué, en haut à gauche | cochée |
 | **HVN** | Case à cocher : affiche les HVN | cochée |
 | Proéminence mini (% du POC) | X : plus haut, seules les vraies distributions restent | 15 |
@@ -118,6 +119,7 @@ For the decision: look for reactions at the edges (ledges, HVN edges) rather tha
 | Smoothing (rows) | L; 0 for the raw profile | 2 |
 | Zone opacity | Fill; 0 for lines only | 0.10 |
 | Labels | Node names at the right edge | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: each node drawn, with its name | unchecked |
 | Legend | Why a profile is hidden, top left | checked |
 | **HVN** | Checkbox: shows HVN | checked |
 | Minimum prominence (% of POC) | X: higher keeps only real distributions | 15 |

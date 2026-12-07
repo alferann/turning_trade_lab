@@ -53,6 +53,7 @@ Ce que ça change pour la décision : comparer la séance du jour à la valeur d
 | **Ligne POC** | Affiche ou masque la ligne ; couleur, style (plein, tirets, pointillés, pointillés fins, tiret-point), épaisseur, opacité | orange, plein, 1,5 |
 | **Lignes VAH et VAL** | Mêmes réglages, communs aux deux lignes | bleu, tirets, 1 |
 | Étiquettes à gauche | Prix des niveaux de la période en cours | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : POC, VAH et VAL de la période en cours | décochée |
 | Légende | Ligne en haut du graphe : période en cours, et pourquoi elle est masquée | cochée |
 
 ### Limites connues
@@ -125,6 +126,7 @@ Labels below are those shown when Turning Trade is set to English.
 | **POC line** | Shows or hides the line; color, style (solid, dashed, dotted, fine dots, dash-dot), thickness, opacity | orange, solid, 1.5 |
 | **VAH and VAL lines** | Same settings, shared by both lines | blue, dashed, 1 |
 | Left labels | Prices of the current period's levels | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: POC, VAH and VAL of the current period | unchecked |
 | Legend | Line at the top of the chart: current period, and why it is hidden | checked |
 
 ### Known limits

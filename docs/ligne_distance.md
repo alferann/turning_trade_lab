@@ -40,6 +40,7 @@ Ce que ça change pour la décision : la distance n'est plus un nombre abstrait,
 | Épaisseur | Épaisseur du trait, de 0,5 à 4 px | 1 |
 | Opacité | Opacité du trait et de l'étiquette | 0,85 |
 | Étiquette | Écrit le prix et la distance au bout droit | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : chaque ligne, avec sa distance | décochée |
 
 ### Limites connues
 
@@ -91,6 +92,7 @@ What it changes for the decision: the distance is no longer an abstract number, 
 | Thickness | Line thickness, 0.5 to 4 px | 1 |
 | Opacity | Opacity of the line and label | 0.85 |
 | Label | Writes the price and distance at the right end | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: each line, with its distance | unchecked |
 
 ### Known limits
 

@@ -40,6 +40,7 @@ Ce que ça change pour la décision : des niveaux connus tôt dans la séance po
 | **Haut et bas de la nuit (OVH, OVL)** | Case à cocher, couleur, style, épaisseur, opacité ; graphe ETH seulement | décochée, violet, tirets |
 | Étiquettes à gauche | Noms des niveaux au début des traits | cochée |
 | Prix dans les étiquettes | Ajoute le prix au nom | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : IBH, IBL, OVH et OVL | décochée |
 | Légende | Phrases en bas à gauche : en formation, pas encore ouverte, masqué | cochée |
 
 ### Limites connues
@@ -93,6 +94,7 @@ Labels below are those shown when Turning Trade is set to English.
 | **Overnight high and low (OVH, OVL)** | Checkbox, color, style, width, opacity; ETH chart only | unchecked, purple, dashes |
 | Labels on the left | Level names at the start of the lines | checked |
 | Prices in labels | Adds the price to the name | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: IBH, IBL, OVH and OVL | unchecked |
 | Legend | Lines at the bottom left: developing, not open yet, hidden | checked |
 
 ### Known limits
