@@ -14,11 +14,15 @@
 // niveau du dernier pivot retenu quand le prix y revient et que le CVD diverge
 // deja. Les nouveaux signaux de la seance passent par HFQNotify.
 //
-// Rien n'est tire de donnees manquantes : le CVD se cumule depuis l'ancrage,
-// meme quand l'ecran commence apres lui, et une seance prise apres son
-// ancrage, trouee ou dont une barre n'a pas de niveaux (delta inconnu) n'a
-// ni CVD ni divergence a partir de la, legende a l'appui. Sur ticks, volume ou
-// range, les trous sont ceux que TT connait, pas l'ecart entre deux barres.
+// Trous de donnees, comme le CVD de TT (choix de l'utilisateur, 2026-12-07) :
+// le CVD se cumule depuis l'ancrage, meme quand l'ecran commence apres lui, et
+// continue a travers un trou (TT ferme, coupure, barre de comblement, barre
+// sans delta). Une barre sans niveaux prend son delta des volumes acheteur et
+// vendeur de l'archive minute (`av` - `bv`, Rithmic) ; sans eux elle n'a pas
+// de point. Le trou est grise dans le volet, la legende le dit, et aucune
+// divergence ne relie deux pivots de part et d'autre : le niveau du CVD apres
+// le trou est decale du delta manquant. Sur ticks, volume ou range, les trous
+// sont ceux que TT connait, pas l'ecart entre deux barres.
 (function(){
 
 // ponytail: 09:30 ET en minutes de seance sur un graphe ETH ouvert a 18:00 (ES, NQ).
@@ -101,8 +105,8 @@ var EN = {
   'pré-tir':'pre-shot', 'Divergence CVD':'CVD divergence', 'en formation à':'forming at', 'confirmée à':'confirmed at',
   'Divergences CVD : ce graphe ne sert aucun delta par barre':'CVD Divergences: this chart serves no per-bar delta',
   'CVD : aucun delta par barre sur ce graphe':'CVD: no per-bar delta on this chart',
-  'Divergences CVD : masquées sur une séance incomplète':'CVD Divergences: hidden on an incomplete session',
-  'CVD : masqué sur une séance incomplète':'CVD: hidden on an incomplete session'
+  'Divergences CVD : données manquantes, aucune divergence à travers un trou':'CVD Divergences: missing data, no divergence across a gap',
+  'CVD : données manquantes, cumul poursuivi (trou grisé)':'CVD: missing data, sum carried on (gap shaded)'
 };
 EN[DESC_PRIX] = 'UE/UA/DE/DA between price pivots that have a CVD pivot nearby, pre-shot zones, alerts. Holds the detection settings of the CVD pane.';
 EN[DESC_CVD] = 'Cumulative delta candles, wicks read from the session tape, bare axes, same divergences as the price study (detection settings read there).';
@@ -357,55 +361,65 @@ function debut(g, k, p, rth){
   return k;
 }
 
-// Une barre de plus dans la seance de CVD E : delta, cumul depuis l'ancrage et
-// validite. Le cumul n'est juste que si la seance part de son ancrage, sans
-// barre de comblement, sans barre sans niveaux (delta inconnu, pas nul) ni
-// trou : plus de `ecart` minutes entre deux barres sur un graphe en minutes
-// (`T` undefined), un trou connu de TT qui touche la seance depuis son ancrage
-// sur ticks, volume ou range (`T` de trousTicks, null tant qu'il se lit) ;
-// invalide, elle le reste jusqu'a la suivante.
+// Delta d'une barre : ses niveaux, sinon les volumes acheteur et vendeur de
+// l'archive minute (comme le CVD de TT), sinon inconnu (null).
+function deltaDe(b, L){
+  if(L && L.n) return L.deltaTotal() || 0;
+  if(b.bv != null || b.av != null) return (+b.av || 0) - (+b.bv || 0);
+  return null;
+}
+
+// Une barre de plus dans la seance de CVD E : delta, cumul depuis l'ancrage.
+// `pend` : un trou depuis la derniere barre qui a un delta (seance prise apres
+// son ancrage, barre de comblement ou sans delta, plus de `ecart` minutes
+// entre deux barres sur un graphe en minutes (`T` undefined), trou connu de TT
+// entre les deux barres sur ticks, volume ou range (`T` de trousTicks, null
+// tant qu'il se lit : rien de connu). `ok` : la barre a un delta ; `saut` :
+// elle suit un trou. Le cumul continue a travers le trou.
 function etend(E, b, L, neuve, rth, ecart, T){
-  var m = +b.m, n = L ? L.n : 0, a0 = rth && m >= RTH_M ? RTH_M : 0;
-  if(neuve){ E.cum = 0; E.ok = m - a0 <= ecart; }
-  else if(T === undefined && m - E.m > ecart) E.ok = false;
-  if(T !== undefined && (!T || !T.ok || T.t.some(function(h){ return h[0] <= m && h[1] >= a0; }))) E.ok = false;
-  if(b._trou || !n) E.ok = false;
-  E.d = n ? (L.deltaTotal() || 0) : 0;
-  E.cum += E.d; E.m = m;
+  var m = +b.m, a0 = rth && m >= RTH_M ? RTH_M : 0, d = b._trou ? null : deltaDe(b, L);
+  var m0 = neuve ? a0 : E.m;
+  if(neuve){ E.cum = 0; E.pend = m - a0 > ecart; }
+  else if(T === undefined && m - E.m > ecart) E.pend = true;
+  if(T && T.ok && T.t.some(function(h){ return h[0] <= m && h[1] >= m0; })) E.pend = true;
+  E.m = m; E.ok = d != null; E.d = d || 0; E.saut = false;
+  if(!E.ok){ E.pend = true; return; }
+  E.cum += E.d; E.saut = E.pend; E.pend = false;
 }
 
 // Seance de CVD de la barre i0 - 1 lue depuis son ancrage : calc ne lit qu'a
-// partir de i0 (300 barres avant l'ecran) et y reprend cumul et validite,
-// sans quoi le volet tracerait le CVD depuis i0. Cumul par barre garde pour
-// le defilement, prolonge quand i0 avance ; tout se relit si la premiere ou
-// la derniere barre lue n'est plus a son index (barres inserees plus tot).
-// Passee l'echeance `fin`, la lecture s'arrete (null) et reprend a l'image
-// suivante : une seance de 30 000 barres coute 17 ms d'un bloc.
-var AMORCE = {sig:'', s0:0, k:0, C:[], bad:Infinity, cle0:'', der:''};
+// partir de i0 (300 barres avant l'ecran) et y reprend cumul, trou en cours,
+// derniere barre a delta (`D`) et seance prise en retard (`R`), sans quoi le
+// volet tracerait le CVD depuis i0. Cumul par barre garde pour le defilement,
+// prolonge quand i0 avance ; tout se relit si la premiere ou la derniere barre
+// lue n'est plus a son index (barres inserees plus tot). Passee l'echeance
+// `fin`, la lecture s'arrete (null) et reprend a l'image suivante : une seance
+// de 30 000 barres coute 17 ms d'un bloc.
+var AMORCE = {sig:'', s0:0, k:0, C:[], D:[], R:false, cle0:'', der:''};
 function amorce(g, rth, ecart, i0, fin){
-  var A = AMORCE, p = i0 > 0 ? g.barre(i0 - 1) : null, E = {cum:0, ok:true, m:NaN, d:0}, k, b, q;
+  var A = AMORCE, p = i0 > 0 ? g.barre(i0 - 1) : null, E = {cum:0, pend:false, m:NaN, d:0, dern:-1, retard:false}, k, b, q;
   if(!p) return E;
   var sig = [g.sym, g.tf, g.seance, rth, ecart, TROUS.v].join('|'), aNiv = (typeof g.niveaux === 'function'), tick = typeof g.tf !== 'number', T;
   if(A.sig !== sig || i0 - 1 < A.s0 || cleBarre(g.barre(A.s0)) !== A.cle0 || (A.k > A.s0 && cleBarre(g.barre(A.k - 1)) !== A.der)){
     k = debut(g, i0 - 1, p, rth);
-    A.sig = sig; A.s0 = A.k = k; A.C = []; A.bad = Infinity; A.cle0 = cleBarre(g.barre(k));
+    A.sig = sig; A.s0 = A.k = k; A.C = []; A.D = []; A.R = false; A.cle0 = cleBarre(g.barre(k));
   }
-  var S = {cum:0, ok:true, m:NaN, d:0};
+  var S = {cum:0, pend:false, m:NaN, d:0}, dern = -1;
   q = A.k > A.s0 ? g.barre(A.k - 1) : null;
-  if(q){ S.cum = A.C[A.k - 1 - A.s0]; S.ok = A.k - 1 < A.bad; S.m = +q.m; }
+  if(q){ S.cum = A.C[A.k - 1 - A.s0]; dern = A.D[A.k - 1 - A.s0]; S.pend = dern !== A.k - 1; S.m = +q.m; }
   for(k = A.k; k < i0; k++){
     if(!(k & 1023) && k > A.k && maintenant() > fin){ A.k = k; A.der = cleBarre(q); return null; }
-    if(!(b = g.barre(k))){ A.C[k - A.s0] = S.cum; continue; }
+    if(!(b = g.barre(k))){ A.C[k - A.s0] = S.cum; A.D[k - A.s0] = dern; continue; }
     var neuve = !q || !meme(q, b, rth);
-    if(neuve && k > A.s0){ A.s0 = k; A.C = []; A.bad = Infinity; A.cle0 = cleBarre(b); }
+    if(neuve && k > A.s0){ A.s0 = k; A.C = []; A.D = []; A.R = false; A.cle0 = cleBarre(b); dern = -1; }
     if(tick && (neuve || T === undefined)) T = trousTicks(g, dateDe(b), enDirect(g, b));
     etend(S, b, aNiv ? g.niveaux(k) : null, neuve, rth, ecart, T);
-    A.C[k - A.s0] = S.cum;
-    if(!S.ok && A.bad > k) A.bad = k;
+    if(S.ok){ if(S.saut && dern < 0) A.R = true; dern = k; }
+    A.C[k - A.s0] = S.cum; A.D[k - A.s0] = dern;
     q = b;
   }
   if(i0 > A.k){ A.k = i0; A.der = cleBarre(p); }
-  E.cum = A.C[i0 - 1 - A.s0]; E.ok = i0 - 1 < A.bad; E.m = +p.m;
+  E.cum = A.C[i0 - 1 - A.s0]; E.dern = A.D[i0 - 1 - A.s0]; E.pend = E.dern !== i0 - 1; E.m = +p.m; E.retard = A.R;
   return E;
 }
 
@@ -413,22 +427,31 @@ function calc(g, r){
   var V = vue(g), i0 = Math.max(0, V[0] - 300), i1 = V[1];
   if(!(i1 > i0)) return null;
   var idx = [], hi = [], lo = [], cv = [], dl = [], sk = [], mn = [];
-  var aDelta = false, manque = false, seg = 0;
+  var aDelta = false, manque = false, seg = 0, zones = [];
   var aNiv = (typeof g.niveaux === 'function');
   var rth = (r.anc === 'rth' && g.seance === 'eth'), ecart = tolere(g), tick = typeof g.tf !== 'number', T;
   var E = amorce(g, rth, ecart, i0, maintenant() + AMORCE_MS), p = i0 > 0 ? g.barre(i0 - 1) : null;
   if(!E){ redessiner(); return {attente:true}; }
+  // Derniere barre a delta de la seance et seance prise apres son ancrage.
+  var dern = E.dern, retard = E.retard;
   for(var i = i0; i <= i1; i++){
     var b = g.barre(i);
     if(!b) continue;
     var neuve = !p || !meme(p, b, rth);
-    if(neuve) seg++;
+    if(neuve){ seg++; dern = -1; retard = false; }
     if(tick && (neuve || T === undefined)) T = trousTicks(g, dateDe(b), enDirect(g, b));
     etend(E, b, aNiv ? g.niveaux(i) : null, neuve, rth, ecart, T);
     p = b;
     if(E.d !== 0) aDelta = true;
-    // Seance invalide a partir d'ici : ni CVD ni divergence, la legende le dit.
-    if(!E.ok){ if(i >= V[0]) manque = true; continue; }
+    if(!E.ok) continue;
+    // Apres un trou : zone grisee entre les deux barres, nouveau troncon de
+    // detection (pas de divergence a travers), cumul poursuivi.
+    if(E.saut){
+      if(dern >= 0){ seg++; zones.push([dern, i]); if(i >= V[0] && dern <= V[1]) manque = true; }
+      else retard = true;
+    }
+    if(retard && i >= V[0]) manque = true;
+    dern = i;
     idx.push(i);
     hi.push(r.cmp === 'close' ? b.c : b.h);
     lo.push(r.cmp === 'close' ? b.c : b.l);
@@ -439,7 +462,7 @@ function calc(g, r){
     mn.push(+b.m);
   }
   var n = idx.length;
-  if(n < 10) return {vide:true, aDelta:aDelta, manque:manque};
+  if(n < 10) return {vide:true, aDelta:aDelta, manque:manque, zones:zones};
   // Seance de la derniere barre masquee : pas de divergence en formation ni de
   // pre-tir sur la fin d'une seance d'avant.
   var vif = idx[n - 1] === i1;
@@ -486,7 +509,7 @@ function calc(g, r){
   var pre = [], z;
   if(vif && (z = preTir(S, r, H0,  1, uniq))) pre.push(z);
   if(vif && (z = preTir(S, r, L0, -1, uniq))) pre.push(z);
-  return {idx:idx, cv:cv, dl:dl, sk:sk, mn:mn, sig:uniq, pre:pre, aDelta:aDelta, manque:manque};
+  return {idx:idx, cv:cv, dl:dl, sk:sk, mn:mn, sig:uniq, pre:pre, aDelta:aDelta, manque:manque, zones:zones};
 }
 
 // Meches du volet : extremes du delta cumule pendant la barre, que seule la
@@ -551,7 +574,7 @@ function meches(g, S, d0, t0){
 // le graphe continue le meme flux : la derniere barre du calcul est toujours a
 // son index et le graphe n'a pas gagne plus d'une barre (pas un saut de replay
 // ni un historique recharge, ou l'ancien calcul ne correspond plus aux barres).
-var CACHE = {cle:'', fixe:'', S:null, t:-Infinity, minuteur:false, n:0, v1:-1, der:''}, CADENCE_MS = 250;
+var CACHE = {cle:'', fixe:'', S:null, t:-Infinity, minuteur:false, n:0, v1:-1, der:'', bon:null, base:''}, CADENCE_MS = 250;
 function cleDe(g, r){
   var V = vue(g), b = g.barre(V[1]) || {};
   var L = (typeof g.niveaux === 'function') ? g.niveaux(V[1]) : null;
@@ -579,9 +602,15 @@ function calcCache(g, r){
     }
     CACHE.cle = k; CACHE.fixe = f; CACHE.t = t; CACHE.n = n; CACHE.v1 = n - 1; CACHE.der = cleBarre(g.barre(n - 1));
     CACHE.S = calc(g, r);
+    if(CACHE.S && !CACHE.S.attente){ CACHE.bon = CACHE.S; CACHE.base = [g.sym, g.tf, g.seance].join('|'); }
   }
-  // Lecture de l'amorce inachevee : rien a garder, l'image suivante la reprend.
-  if(CACHE.S && CACHE.S.attente){ CACHE.cle = ''; CACHE.fixe = ''; return null; }
+  // Lecture de l'amorce inachevee (arrivee des trous, barres inserees) : l'image
+  // suivante la reprend, le dernier calcul du meme graphe reste dessine en
+  // attendant (avant, le CVD disparaissait le temps de la relecture).
+  if(CACHE.S && CACHE.S.attente){
+    CACHE.cle = ''; CACHE.fixe = '';
+    return CACHE.bon && CACHE.base === [g.sym, g.tf, g.seance].join('|') ? CACHE.bon : null;
+  }
   return CACHE.S;
 }
 
@@ -757,7 +786,7 @@ HFQExt.etude({
         {taille:11, align:'left', couleur:'#e0567f'});
       return;
     }
-    if(S.manque && r.legende) g.texte(g.cadre.gauche + 8, g.cadre.haut + 14, tr('Divergences CVD : masquées sur une séance incomplète'), {taille:11, align:'left', couleur:'#e0567f'});
+    if(S.manque && r.legende) g.texte(g.cadre.gauche + 8, g.cadre.haut + 14, tr('Divergences CVD : données manquantes, aucune divergence à travers un trou'), {taille:11, align:'left', couleur:'#e0567f'});
     if(S.vide) return;
     dessinerPreTir(g, S, r, r);
     dessinerSignaux(g, S, r, r, function(s){
@@ -798,7 +827,7 @@ HFQExt.etude({
         {taille:11, align:'left', couleur:'#e0567f'});
       return;
     }
-    if(S.manque && P.legende) g.texte(g.cadre.gauche + 8, g.cadre.haut + 14, tr('CVD : masqué sur une séance incomplète'), {taille:11, align:'left', couleur:'#e0567f'});
+    if(S.manque && P.legende) g.texte(g.cadre.gauche + 8, g.cadre.haut + 14, tr('CVD : données manquantes, cumul poursuivi (trou grisé)'), {taille:11, align:'left', couleur:'#e0567f'});
     if(S.vide) return;
     var e = g.echelle || 1, c = g.ctx, i, F = g.cadre;
 
@@ -831,6 +860,20 @@ HFQExt.etude({
                 Math.max(8, r.fsize - 2), false, 'left');
         }
       }
+    }
+
+    // Trous de donnees : la zone entre les deux barres qui les bordent, grisee.
+    if(c && S.zones.length){
+      var Vz = vue(g);
+      c.save();
+      c.fillStyle = r.caxe; c.globalAlpha = 0.14;
+      for(i = 0; i < S.zones.length; i++){
+        var z = S.zones[i];
+        if(z[1] < Vz[0] || z[0] > Vz[1]) continue;
+        var xa0 = Math.max(F.gauche, g.x(z[0])), xa1 = Math.min(F.droite, g.x(z[1]));
+        if(xa1 > xa0) c.fillRect(xa0, F.haut, xa1 - xa0, F.bas - F.haut);
+      }
+      c.restore();
     }
 
     // Seules les barres visibles passent par g.y : l'amorce hors ecran n'ecrase pas l'echelle.
