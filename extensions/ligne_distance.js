@@ -21,6 +21,31 @@ var EN = {
 EN[DESC] = DESC_EN;
 EN[DESC + ' (extensions/ligne_distance.js)'] = DESC_EN + ' (extensions/ligne_distance.js)';
 
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 // Le panneau d'etudes s'ouvre dans la fenetre du terminal, au-dessus des
 // graphes : le dictionnaire s'enregistre dans chaque fenetre parente.
 function anglais(D){
@@ -99,7 +124,7 @@ HFQExt.etude({
       if(y < F.haut || y > F.bas) return;
       g.trait([[F.droite, y], [v.i >= 0 ? g.x(v.i) : F.gauche, y]],
         {couleur:v.col, opacite:+r.op, epaisseur:+r.ep || 1, pointille:POINTILLE[r.style] || null});
-      if(r.axe && g.etiquette) g.etiquette(v.p, {couleur:v.col, texte:(v.s > 0 ? '+' : '−') + v.d + u});
+      if(r.axe && g.etiquette) etiqAxe(g, v.p, {couleur:v.col, texte:(v.s > 0 ? '+' : '−') + v.d + u});
       // Le prix et la distance au bout droit, du cote oppose au prix.
       if(r.etiq) g.texte(F.droite - 3 * e, y - v.s * 2 * e, v.p.toFixed(dec) + '  ' + (v.s > 0 ? '+' : '−') + v.d + u,
         {couleur:v.col, opacite:+r.op, taille:10, align:'right', base:v.s > 0 ? 'bottom' : 'top'});

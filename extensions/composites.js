@@ -61,6 +61,32 @@ function anglais(D){
 }
 // Textes du canevas, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 // Prix avec les decimales du pas de cotation.
@@ -264,7 +290,7 @@ function dessine(C, rang, g, r){
   if(r.vaL && aVA) g.trait([[x0, yh], [xR, yh], [NaN, NaN], [x0, yl], [xR, yl]], {couleur:r.vaLC, epaisseur:+r.vaLE || 1, pointille:POINTILLE[r.vaLT] || null, opacite:+r.vaLO});
   // Prix des niveaux au-dessus de leur ligne, a gauche du profil ; legende en haut a droite.
   var xl = xR - W - 4 * e, n = r.seances | 0, niv = [['POC', P.poc, r.pocL, r.pocLC], ['VAH', P.vah, r.vaL && aVA, r.vaLC], ['VAL', P.val, r.vaL && aVA, r.vaLC]];
-  if(r.axe && g.etiquette) for(k = 0; k < niv.length; k++) if(niv[k][2]) g.etiquette(niv[k][1], {couleur:niv[k][3], texte:niv[k][0] + ' ' + n});
+  if(r.axe && g.etiquette) for(k = 0; k < niv.length; k++) if(niv[k][2]) etiqAxe(g, niv[k][1], {couleur:niv[k][3], texte:niv[k][0] + ' ' + n});
   if(r.etiq) for(k = 0; k < niv.length; k++) if(niv[k][2])
     g.texte(xl, g.y(niv[k][1]) - 2 * e, niv[k][0] + ' ' + n + ' ' + prix(niv[k][1], t), {couleur:niv[k][3], taille:10, align:'right', base:'bottom'});
   if(r.legende) g.texte(F.droite - 4 * e, yTxt, X.titre, {couleur:'#8a929c', taille:10, align:'right'});

@@ -63,6 +63,32 @@ function anglais(D){
 }
 // Textes du canevas et des notifications, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 // Une session modifiee dans TT reclasse toutes les barres.
@@ -334,7 +360,7 @@ HFQExt.etude({
         // A gauche, l'etiquette suit le debut du trait, ou le bord gauche quand il commence hors du cadre.
         var gauche = r.etiqPos !== 'droite';
         // Etiquette d'axe : niveaux encore en jeu seulement, ceux dont le trait va jusqu'au bord droit.
-        if(r.axe && t < 0 && g.etiquette) g.etiquette(v.p, {couleur:o.col, texte:tr(o.nom) + (v.s > 0 ? ' H' : ' L')});
+        if(r.axe && t < 0 && g.etiquette) etiqAxe(g, v.p, {couleur:o.col, texte:tr(o.nom) + (v.s > 0 ? ' H' : ' L')});
         if(r.etiq) g.texte(gauche ? Math.max(x0, F.gauche) + 3 * e : Math.min(x1, F.droite) - 3 * e, y + v.s * -2 * e, tr(o.nom) + (v.s > 0 ? ' H' : ' L'),
           {couleur:o.col, opacite:+r.op, taille:10, align:gauche ? 'left' : 'right', base:v.s > 0 ? 'bottom' : 'top'});
       });

@@ -61,6 +61,32 @@ function anglais(D){
 }
 // Textes du canevas et des notifications, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 // Fenetre RTH [debut, fin) en minutes ET : la session « us » des sessions
@@ -286,8 +312,8 @@ HFQExt.etude({
     var j = C.n - 1, vj = C.vwap[j], sj = C.sd[j];
     if(r.axe && g.etiquette && isFinite(vj)){
       var sig = function(m){ return m ? (m > 0 ? '+' : '−') + Math.abs(m) + 'σ' : 'VWAP'; };
-      if(r.vwapOn) g.etiquette(vj, {couleur:r.vwapC, texte:'VWAP'});
-      if(r.bornesOn && isFinite(sj)){ g.etiquette(vj + hi * sj, {couleur:r.bornesC, texte:sig(hi)}); if(lo !== hi) g.etiquette(vj + lo * sj, {couleur:r.bornesC, texte:sig(lo)}); }
+      if(r.vwapOn) etiqAxe(g, vj, {couleur:r.vwapC, texte:'VWAP'});
+      if(r.bornesOn && isFinite(sj)){ etiqAxe(g, vj + hi * sj, {couleur:r.bornesC, texte:sig(hi)}); if(lo !== hi) etiqAxe(g, vj + lo * sj, {couleur:r.bornesC, texte:sig(lo)}); }
     }
   }
 });

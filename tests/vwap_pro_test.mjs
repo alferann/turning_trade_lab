@@ -347,6 +347,16 @@ const fin = (C, B, f) => C.vwap[B.findLastIndex(f)];
   assert.equal(rec.filter(x => x.k === 'trait').length, 2 * 3, 'VWAP masqué, bandes gardées');
   assert.equal(rec.filter(x => x.k === 'etiq').length, 0, 'pas d\'étiquette sans le trait');
 
+  // With a real canvas, axis labels wait for the end of the page's frame: hfq-ext.js clips each study to the plot,
+  // gutter excluded. They are drawn in one microtask, under the frame's transform, save/restore balanced.
+  const appels = [];
+  const ctxT = Object.assign({}, ctx, { getTransform: () => 'T', setTransform: t => appels.push('set:' + t), save() { appels.push('save'); }, restore() { appels.push('restore'); } });
+  dessine(Object.assign(g(), { ctx: ctxT }), avec({ etiq: 'tous' }));
+  assert.equal(rec.filter(x => x.k === 'etiq').length, 0, 'aucune étiquette pendant le dessin des études');
+  await Promise.resolve();
+  assert.equal(rec.filter(x => x.k === 'etiq').length, 1 + 2 * 3, 'étiquettes posées après l\'image');
+  assert.ok(appels.includes('set:T') && appels.filter(a => a === 'save').length === appels.filter(a => a === 'restore').length, 'transformation de l\'image, save/restore équilibrés');
+
   // Unsorted multipliers are filled from the inside out: the band 1σ→2.5σ takes the colour of the 2.5σ slot.
   dessine(g(), avec({ sd1: 2.5, sd2: 1, on3: false, f1: 0.1, f2: 0.1 }));
   const fills = rec.filter(x => x.k === 'fill');
