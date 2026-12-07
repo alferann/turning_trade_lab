@@ -514,8 +514,11 @@ function meches(g, S, d0, t0){
   var jourDe = function(k){ return S.sk[k].split('#')[0]; };
   var avant = function(m){ return P.avant((Math.ceil(m * 6000) - 0.5) / 100); };
   var der = g.barre(g.n - 1), jour = String((der && der._date) || ''), n = S.idx.length, reste = false;
-  for(var k = d0; k < n && !reste; k++){
-    if(jourDe(k) !== jour) continue;
+  // Barres du jour seulement, a la fin du calcul : les autres ne se parcourent pas a chaque image
+  // (66 000 cles decoupees par image sur un graphe dezoome usaient tout le budget, 2026-12-07).
+  var k0 = n;
+  while(k0 > d0 && jourDe(k0 - 1) === jour) k0--;
+  for(var k = k0; k < n && !reste; k++){
     // Fin de la barre : debut de la barre suivante du graphe, lue sur le graphe
     // si elle n'est pas la suivante du calcul (fin du calcul, barres masquees).
     var nx = k + 1 < n && S.idx[k + 1] === S.idx[k] + 1, suiv = nx ? null : g.barre(S.idx[k] + 1);
@@ -544,8 +547,11 @@ function meches(g, S, d0, t0){
 // chaque tick refaisait pivots et divergences sur tout l'ecran plus 300 barres
 // (5 ms pour 3000 barres, 10 a 13 ms au pire), et le volet etait suspendu a
 // 10 ms par image sur 3 images (2026-12-07). Choix de l'utilisateur : volet,
-// divergences en formation et alertes jusqu'a 250 ms en retard.
-var CACHE = {cle:'', fixe:'', S:null, t:-Infinity, minuteur:false}, CADENCE_MS = 250;
+// divergences en formation et alertes jusqu'a 250 ms en retard. Seulement si
+// le graphe continue le meme flux : la derniere barre du calcul est toujours a
+// son index et le graphe n'a pas gagne plus d'une barre (pas un saut de replay
+// ni un historique recharge, ou l'ancien calcul ne correspond plus aux barres).
+var CACHE = {cle:'', fixe:'', S:null, t:-Infinity, minuteur:false, n:0, v1:-1, der:''}, CADENCE_MS = 250;
 function cleDe(g, r){
   var V = vue(g), b = g.barre(V[1]) || {};
   var L = (typeof g.niveaux === 'function') ? g.niveaux(V[1]) : null;
@@ -561,8 +567,9 @@ function fixeDe(g, r){
 function calcCache(g, r){
   var k = cleDe(g, r);
   if(k !== CACHE.cle){
-    var f = fixeDe(g, r), t = maintenant();
-    if(f && f === CACHE.fixe && CACHE.S && t - CACHE.t < CADENCE_MS){
+    var f = fixeDe(g, r), t = maintenant(), n = g.n | 0;
+    var suite = n - CACHE.n >= 0 && n - CACHE.n <= 1 && cleBarre(g.barre(CACHE.v1)) === CACHE.der;
+    if(f && f === CACHE.fixe && suite && CACHE.S && t - CACHE.t < CADENCE_MS){
       // Le dernier etat sera dessine meme si aucun tick ne suit.
       if(!CACHE.minuteur && typeof setTimeout !== 'undefined' && HFQExt.redessiner){
         CACHE.minuteur = true;
@@ -570,7 +577,8 @@ function calcCache(g, r){
       }
       return CACHE.S;
     }
-    CACHE.cle = k; CACHE.fixe = f; CACHE.t = t; CACHE.S = calc(g, r);
+    CACHE.cle = k; CACHE.fixe = f; CACHE.t = t; CACHE.n = n; CACHE.v1 = n - 1; CACHE.der = cleBarre(g.barre(n - 1));
+    CACHE.S = calc(g, r);
   }
   // Lecture de l'amorce inachevee : rien a garder, l'image suivante la reprend.
   if(CACHE.S && CACHE.S.attente){ CACHE.cle = ''; CACHE.fixe = ''; return null; }
