@@ -108,6 +108,7 @@ Les réglages de détection, de filtrage et de couleur vivent sur l'étude **Div
 - Une séance prise en cours est masquée jusqu'à sa fin. Avec l'ancrage RTH, sa partie RTH revient dès 09h30 : un graphe NQ chargé à partir de 03h21 garde son CVD et ses divergences de la séance de New York.
 - Les seuils de trou suivent ceux de Turning Trade sur les graphes en minutes. Sur les graphes en ticks, en volume ou en range, l'étude lit les trous connus de Turning Trade (séance du jour : ligne d'état du graphe ; jours passés : réponse du hub) ; un trou que Turning Trade ignore lui échappe aussi.
 - Au premier affichage d'une très longue séance de CVD (graphe en ticks fin, ancrage ETH), la lecture depuis l'ancrage s'étale sur quelques images, sans rien tracer pendant ce temps.
+- En direct, quand le graphe montre la dernière barre, le calcul suit les ticks au plus quatre fois par seconde : le volet, les divergences en formation et les alertes peuvent avoir jusqu'à 250 ms de retard. Défilement, zoom et réglages restent immédiats.
 
 ---
 
@@ -219,3 +220,4 @@ Detection, filter and colour settings live on **Divergences CVD · prix**. The C
 - A session joined late is hidden until its end. With the RTH anchor its RTH part comes back from 09:30: an NQ chart loaded from 03:21 keeps its CVD and divergences of the New York session.
 - Hole thresholds follow Turning Trade's on minute charts. On tick, volume or range charts the study reads the holes Turning Trade knows (live session: the chart's status line; past days: the hub's answer); a hole Turning Trade misses is missed too.
 - The first time a very long CVD session shows (fine tick chart, ETH anchor), reading it from the anchor spreads over a few frames, with nothing drawn meanwhile.
+- Live, with the last bar on screen, the computation follows ticks at most four times a second: the pane, forming divergences and alerts can lag by up to 250 ms. Scrolling, zooming and settings stay immediate.

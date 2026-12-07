@@ -174,6 +174,27 @@ const t0 = performance.now(); for (let k = 0; k < 50; k++) { prix.dessine(G, rp)
 const ms = (performance.now() - t0) / 50;
 assert.ok(froid < 8 && ms < 8, 'budget 8 ms, mesuré froid ' + froid.toFixed(2) + ' chaud ' + ms.toFixed(2));
 
+// 10a. Live edge: a tick less than 250 ms after the last compute is served from the cache and a redraw is
+// scheduled; past 250 ms the tick is computed. Off the live edge every change is computed at once.
+{
+  ({ prix, cvd } = charger()); surch = {};
+  const B = bars.map(b => Object.assign({}, b)), last = B[N - 1], rl = Object.assign(defaut(cvd), { style: 'ligne' });
+  const fin = (derniere) => { const rec = []; cvd.dessine(g(B, N - 1380, derniere, rec), rl);
+    const l = rec.find(x => x.k === 'trait' && x.o.couleur === rl.ccvd); return l && l.p.filter(p => isFinite(p[1])).at(-1)[1]; };
+  const avant = fin(N - 1);
+  last.lv = last.lv.concat([[last.c, 0, 500]]);
+  demandes = 0;
+  assert.equal(fin(N - 1), avant, 'tick rapproché : calcul précédent servi');
+  assert.ok(demandes > 0, 'redessin demandé pour le dernier état');
+  await new Promise(r => setTimeout(r, 260));
+  assert.equal(fin(N - 1), avant + 500, 'après 250 ms : tick calculé');
+  last.lv = last.lv.concat([[last.c, 0, 500]]);
+  assert.equal(fin(N - 1), avant + 500, 'tick rapproché suivant servi du cache');
+  const hors = fin(N - 2);
+  last.lv = last.lv.concat([[last.c, 0, 500]]); B[N - 2] = Object.assign({}, B[N - 2], { lv: B[N - 2].lv.concat([[B[N - 2].c, 0, 300]]) });
+  assert.equal(fin(N - 2), hors + 300, 'hors du bord droit : calcul immédiat');
+}
+
 // 10b. Footprint: TT passes the whole history as premiere..derniere. Only the framed bars, one on each side,
 // plus the 300-bar lead for the pivots, are computed, and only they make up the pane's CVD line.
 // The archive is cut after its last full session: a session being recorded, or joined late, is masked by the
