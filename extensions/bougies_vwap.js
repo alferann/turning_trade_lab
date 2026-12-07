@@ -33,6 +33,7 @@ var FICHIER = 'bougies_vwap.js';
 var DESC = 'Cache les bougies qui touchent la bande entre deux écarts-types de la VWAP journalière ou RTH, et notifie chaque clôture au-delà d\'un écart choisi.';
 var DESC_EN = 'Hides the candles that touch the band between two standard deviations of the daily or RTH VWAP, and notifies every close beyond a chosen deviation.';
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Bougies hors bande VWAP':'Candles outside VWAP band',
   'Ancrage':'Anchoring', 'Journalier (séance du graphe)':'Daily (chart session)', 'Séance US (RTH)':'US session (RTH)',
   'Source du prix':'Price source', 'Footprint, sinon (H+L+C)/3':'Footprint, else (H+L+C)/3', '(H+L+C)/3 × volume':'(H+L+C)/3 × volume', 'Clôture × volume':'Close × volume',
@@ -230,6 +231,7 @@ var reglages = [
   {k:'masque', label:'Masquer les bougies dans la bande' + FILET, type:'check', defaut:true},
   {k:'haut', label:'Borne haute (écarts-types, 0 = VWAP)', type:'number', defaut:1, min:-6, max:6, pas:0.1},
   {k:'bas', label:'Borne basse (écarts-types, 0 = VWAP)', type:'number', defaut:-1, min:-6, max:6, pas:0.1},
+  {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
   {k:'vwapOn', label:'Tracer la VWAP' + FILET, type:'check', defaut:true},
   {k:'vwapC', label:'Couleur', type:'color', defaut:'#ffb347'},
   {k:'bornesOn', label:'Tracer les bornes' + FILET, type:'check', defaut:true},
@@ -280,6 +282,13 @@ HFQExt.etude({
       if(lo !== hi) g.trait(ligne(g, deb, fin, lo), st);
     }
     if(r.vwapOn) g.trait(ligne(g, deb, fin, 0), {couleur:r.vwapC, epaisseur:1.5});
+    // Etiquettes d'axe : VWAP et bornes a la derniere barre.
+    var j = C.n - 1, vj = C.vwap[j], sj = C.sd[j];
+    if(r.axe && g.etiquette && isFinite(vj)){
+      var sig = function(m){ return m ? (m > 0 ? '+' : '−') + Math.abs(m) + 'σ' : 'VWAP'; };
+      if(r.vwapOn) g.etiquette(vj, {couleur:r.vwapC, texte:'VWAP'});
+      if(r.bornesOn && isFinite(sj)){ g.etiquette(vj + hi * sj, {couleur:r.bornesC, texte:sig(hi)}); if(lo !== hi) g.etiquette(vj + lo * sj, {couleur:r.bornesC, texte:sig(lo)}); }
+    }
   }
 });
 

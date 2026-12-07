@@ -42,13 +42,13 @@ const proDefaut = Object.fromEntries(PRO.reglages.map(x => [x.k, x.defaut]));
 
 const J = e => !e || !e.length ? { n: 0, prix: () => 0, bid: () => 0, ask: () => 0 }
   : { n: e.length, prix: k => e[k][0], bid: k => e[k][1] || 0, ask: k => e[k][2] || 0 };
-let rects = [], traits = [], fills = [];
+let rects = [], traits = [], fills = [], tags = [];
 const ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { rects.push({ x, y, w, h }); }, fill() { fills.push(this.fillStyle); } };
 const g = (B, o = {}) => Object.assign({ n: B.length, premiere: Math.max(0, B.length - 300), derniere: B.length - 1, tick, seance: 'eth', sym: 'ES', tf: 1, echelle: 1, ctx,
   cadre: { gauche: 0, droite: 1e9, haut: 0, bas: 500 }, barre: i => B[i] || null, niveaux: i => J(B[i] && B[i].lv), x: i => 10 * i, y: v => -v,
-  trait(p, opt) { traits.push({ p, opt }); } }, o);
+  trait(p, opt) { traits.push({ p, opt }); }, etiquette(p, opt) { tags.push({ p, opt }); } }, o);
 // Draws until the cold compute has caught up (4 ms per frame), then once more with the drawing recorded.
-const dessine = (S, G, r) => { for (let k = 0; k < 1000 && S.calcul(G, r).n < G.n; k++); rects = []; traits = []; fills = []; S.dessine(G, r); };
+const dessine = (S, G, r) => { for (let k = 0; k < 1000 && S.calcul(G, r).n < G.n; k++); rects = []; traits = []; fills = []; tags = []; S.dessine(G, r); };
 const memes = (a, b, n, msg) => { for (let i = 0; i < n; i++) assert.ok(Object.is(a[i], b[i]) || Math.abs(a[i] - b[i]) < 1e-9, msg + ' barre ' + i + ' : ' + a[i] + ' vs ' + b[i]); };
 
 // 1. Same VWAP and σ as VWAP Pro, daily and RTH anchors, every source.
@@ -81,6 +81,13 @@ for (const [haut, bas] of [[1, -1], [0, 0], [2, 0.5], [-1, 1]]) {
   dessine(S, g(BP), avec({ masque: false }));
   assert.equal(rects.length, 0, 'masque éteint');
   assert.equal(traits.length, 3, 'VWAP et deux bornes tracées');
+  assert.equal(tags.length, 0, 'étiquettes d\'axe décochées par défaut');
+  // Axis labels: VWAP and both bounds at the last bar.
+  const G = g(BP), r = avec({ masque: false, axe: true });
+  dessine(S, G, r);
+  const C = S.calcul(G, r), j = BP.length - 1;
+  assert.deepEqual(tags.map(t => t.opt.texte), ['VWAP', '+1σ', '−1σ'], 'étiquettes d\'axe VWAP et bornes');
+  memes(tags.map(t => t.p), [C.vwap[j], C.vwap[j] + C.sd[j], C.vwap[j] - C.sd[j]], 3, 'prix des étiquettes d\'axe');
 }
 
 // 3. Missing data: a session joined 70 minutes late, or cut by a filler bar, is neither masked nor drawn.

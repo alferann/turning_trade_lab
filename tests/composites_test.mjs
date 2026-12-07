@@ -51,7 +51,7 @@ const ctx2d = { set fillStyle(c) { this._c = c; }, set strokeStyle(c) { this._s 
 const prixMax = Math.max(...D.flatMap(d => d.volRows.map(r => r[0]))) + 10, prixMin = Math.min(...D.flatMap(d => d.volRows.map(r => r[0]))) - 10;
 const g = (o = {}) => Object.assign({ graphe: 'profil', n: 0, premiere: 0, derniere: 0, tick: 0.25, seance: 'rth', sym: 'ES', echelle: 1, ctx: ctx2d,
   cadre: { gauche: 0, droite: 1000, haut: 0, bas: (prixMax - prixMin) * 20, largeur: 1000, hauteur: (prixMax - prixMin) * 20 }, barre: () => null, y: v => (prixMax - v) * 20,
-  trait(p, o) { rec.push({ k: 'trait', p: structuredClone(p), o }); }, texte(x, y, s, o) { rec.push({ k: 'texte', x, y, s, o }); } }, o);
+  trait(p, o) { rec.push({ k: 'trait', p: structuredClone(p), o }); }, texte(x, y, s, o) { rec.push({ k: 'texte', x, y, s, o }); }, etiquette(p, o) { rec.push({ k: 'tag', p, o }); } }, o);
 const dessin = (E, G, r) => { rec.length = 0; E.dessine(G, r); return { rects: rec.filter(x => x.k === 'rect'), cadres: rec.filter(x => x.k === 'cadre'), traits: rec.filter(x => x.k === 'trait'), textes: rec.filter(x => x.k === 'texte') }; };
 const proche = (a, b) => Math.abs(a - b) < 1e-6;
 const tri = a => [...a].sort((x, y) => x - y);
@@ -129,6 +129,10 @@ const parTick = P => { const h = {}; P.prices.forEach((p, k) => { h[Math.round(p
   assert.equal(Z.length, 1, 'un trait de volume zéro');
   assert.ok(Z[0].p[0][0] === 880 && Z[0].p[1][0] === 880, 'au bord du profil décalé : ' + Z[0].p[0][0]);
   assert.ok(Z[0].p[0][1] >= 0 && Z[0].p[1][1] <= g().cadre.bas && Z[0].p[1][1] > Z[0].p[0][1], 'sur la hauteur du profil, dans le cadre');
+  // Axis labels: off by default; on, POC, VAH and VAL with the session count.
+  assert.ok(!rec.some(x => x.k === 'tag') && !dessin(A, g(), rA).traits.some(x => x.k === 'tag'), 'étiquettes d\'axe décochées par défaut');
+  dessin(A, g(), Object.assign({}, rA, { axe: true }));
+  assert.deepEqual(rec.filter(x => x.k === 'tag').map(x => [x.o.texte, x.p]), [['POC ' + N, P.poc], ['VAH ' + N, P.vah], ['VAL ' + N, P.val]], 'étiquettes d\'axe POC, VAH, VAL');
   const D4 = dessin(A, g(), Object.assign({}, rA, { rangee: 4 }));
   assert.ok(D4.rects.length < DA.rects.length && D4.rects.every(x => x.h >= 19), 'rangées de quatre ticks : moins de rectangles, plus hauts');
 }

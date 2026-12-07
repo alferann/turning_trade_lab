@@ -415,6 +415,7 @@ function badge(g, y, score, noms, col, taille){
 var DESC = 'VWAP, profils de volume et TPO, pivots, ouvertures, plages : regroupés par proximité et notés. Les zones s\'allument quand le prix approche.';
 var DESC_EN = 'VWAP, volume and TPO profiles, pivots, opens, ranges: grouped by proximity and scored. Zones light up as price approaches.';
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Largeur de regroupement (ticks)':'Grouping width (ticks)', 'Score mini d\'une zone':'Minimum zone score', 'Distance de proximité (ticks)':'Proximity distance (ticks)',
   'VWAP journalier (DVWAP)':'Daily VWAP (DVWAP)', 'VWAP hebdomadaire (wVWAP)':'Weekly VWAP (wVWAP)', 'Bandes VWAP (0 à 2 écarts-types)':'VWAP bands (0 to 2 std devs)',
   'Profil de volume (POC, VAH, VAL)':'Volume profile (POC, VAH, VAL)', 'Profil de volume de la veille':'Previous session volume profile',
@@ -465,6 +466,7 @@ var def = {
     {k:'pdRth',label:'Veille sur RTH seul (graphe ETH)',type:'check',defaut:true},
     {k:'voirSeuls',label:'Niveaux isolés en trait fin',type:'check',defaut:true},
     {k:'etiq',label:'Badges de score',type:'check',defaut:true},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
     {k:'fsize',label:'Taille du texte',type:'number',defaut:10,min:6,max:20,pas:1},
     {k:'opac',label:'Opacité de base',type:'number',defaut:0.08,min:0.02,max:0.5,pas:0.02},
     {k:'c2',label:'Couleur score 2',type:'color',defaut:'#8a929c'},
@@ -504,6 +506,12 @@ var def = {
         if(c){ if(ym > F.haut && ym < F.bas) textes.push([badge, g, ym, z.score, noms.join(' · '), proche ? r.cprox : col, r.fsize]); }
         else g.etiquette((z.bas + z.haut) / 2, {couleur:col, texte:z.score + ' · ' + noms.join(' '), sansTrait:true});
       }
+    }
+    // Etiquettes d'axe : une par zone notee, score et noms des niveaux (sans contexte de dessin, les badges y sont deja).
+    if(r.axe && c && g.etiquette) for(var za = 0; za < R.zones.length; za++){
+      var Za = R.zones[za];
+      if(Za.score < r.minScore) continue;
+      g.etiquette((Za.bas + Za.haut) / 2, {couleur:Za.score >= 4 ? r.c4 : Za.score === 3 ? r.c3 : r.c2, texte:Za.score + ' · ' + Za.items.map(function(x){ return x.nom; }).join(' '), sansTrait:true});
     }
     if(textes.length) devant(g, textes);
   }

@@ -26,6 +26,7 @@ var DESC = {fr:'Profil de volume roulant des N dernières séances, comme le Vol
             en:'Rolling volume profile of the last N sessions, like TT\'s Volume composite, summed per tick and grouped into rows, on the Market Profile, candles and footprint; to set side by side. Instance '};
 var DESC_FIN = {fr:' sur quatre (A à D).', en:' of four (A to D).'};
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Séances du composite':'Composite sessions', 'Largeur (% du graphe)':'Width (% of chart)',
   'Décalage depuis le bord droit (% du graphe)':'Offset from the right edge (% of chart)', 'Value Area %':'Value Area %', 'Ticks par rangée (0 = auto)':'Ticks per row (0 = auto)',
   'Affichage du volume':'Volume display',
@@ -258,6 +259,7 @@ function dessine(C, rang, g, r){
   if(r.vaL && aVA) g.trait([[x0, yh], [xR, yh], [NaN, NaN], [x0, yl], [xR, yl]], {couleur:r.vaLC, epaisseur:+r.vaLE || 1, pointille:POINTILLE[r.vaLT] || null, opacite:+r.vaLO});
   // Prix des niveaux au-dessus de leur ligne, a gauche du profil ; legende en haut a droite.
   var xl = xR - W - 4 * e, n = r.seances | 0, niv = [['POC', P.poc, r.pocL, r.pocLC], ['VAH', P.vah, r.vaL && aVA, r.vaLC], ['VAL', P.val, r.vaL && aVA, r.vaLC]];
+  if(r.axe && g.etiquette) for(k = 0; k < niv.length; k++) if(niv[k][2]) g.etiquette(niv[k][1], {couleur:niv[k][3], texte:niv[k][0] + ' ' + n});
   if(r.etiq) for(k = 0; k < niv.length; k++) if(niv[k][2])
     g.texte(xl, g.y(niv[k][1]) - 2 * e, niv[k][0] + ' ' + n + ' ' + prix(niv[k][1], t), {couleur:niv[k][3], taille:10, align:'right', base:'bottom'});
   if(r.legende) g.texte(F.droite - 4 * e, yTxt, X.titre, {couleur:'#8a929c', taille:10, align:'right'});
@@ -301,6 +303,7 @@ function reglages(seances, decal){
     {k:'zeroLE',   label:'Épaisseur', type:'number', defaut:1, min:0.5, max:5, pas:0.5},
     {k:'zeroLO',   label:'Opacité', type:'number', defaut:0.8, min:0, max:1, pas:0.05},
     {k:'etiq',     label:'Étiquettes', type:'check', defaut:true},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
     {k:'legende',  label:'Légende', type:'check', defaut:true}
   ];
 }

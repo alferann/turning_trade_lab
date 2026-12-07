@@ -40,6 +40,7 @@ var ETAT = {sig:'', n:0, vu:0, j:0, prev:null, ip:-1, F:{}, cour:null, D:{}, pre
 var DESC = 'Haut et bas de la dernière session close de Tokyo, Londres, New York et de la clôture, selon les sessions du monde de TT, prolongés jusqu\'au premier toucher, à la première clôture au-delà ou au bord droit, notification au choix.';
 var DESC_EN = 'High and low of the last closed Tokyo, London, New York and close session, from TT\'s world sessions, extended to the first touch, the first close beyond or the right edge, optional notification.';
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Hauts et bas des sessions précédentes':'Previous Session Highs and Lows',
   'Prolonger jusqu\'à':'Extend until', 'Première mèche qui touche':'First wick that touches', 'Première clôture au-delà':'First close beyond',
   'Bord droit':'Right edge', 'Notification':'Notification', 'Au premier toucher':'On the first touch',
@@ -311,6 +312,7 @@ HFQExt.etude({
     {k:'ep', label:'Épaisseur', type:'number', defaut:1, min:0.5, max:4, pas:0.5},
     {k:'op', label:'Opacité', type:'number', defaut:0.85, min:0.05, max:1, pas:0.05},
     {k:'etiq', label:'Étiquettes', type:'check', defaut:true},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
     {k:'etiqPos', label:'Position des étiquettes', type:'select', defaut:'gauche', options:[['gauche','À gauche (début du trait)'],['droite','À droite (fin du trait)']]}
   ],
   calcul:calcul,
@@ -331,6 +333,8 @@ HFQExt.etude({
         g.trait([[x0, y], [x1, y]], {couleur:o.col, opacite:+r.op, epaisseur:+r.ep || 1, pointille:POINTILLE[r.style] || null});
         // A gauche, l'etiquette suit le debut du trait, ou le bord gauche quand il commence hors du cadre.
         var gauche = r.etiqPos !== 'droite';
+        // Etiquette d'axe : niveaux encore en jeu seulement, ceux dont le trait va jusqu'au bord droit.
+        if(r.axe && t < 0 && g.etiquette) g.etiquette(v.p, {couleur:o.col, texte:tr(o.nom) + (v.s > 0 ? ' H' : ' L')});
         if(r.etiq) g.texte(gauche ? Math.max(x0, F.gauche) + 3 * e : Math.min(x1, F.droite) - 3 * e, y + v.s * -2 * e, tr(o.nom) + (v.s > 0 ? ' H' : ' L'),
           {couleur:o.col, opacite:+r.op, taille:10, align:gauche ? 'left' : 'right', base:v.s > 0 ? 'bottom' : 'top'});
       });

@@ -12,6 +12,7 @@ var POINTILLE = {plein:null, tirets:[6,4], points:[2,3]};
 var DESC = 'Un trait horizontal à une distance choisie du dernier prix, en ticks ou en points, au-dessus, en dessous ou les deux, tiré du bord droit jusqu\'à la bougie visible la plus récente qui le touche, mèche comprise.';
 var DESC_EN = 'A horizontal line at a chosen distance from the last price, in ticks or points, above, below or both, drawn from the right edge to the most recent visible candle that touches it, wick included.';
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Ligne à distance du prix':'Price Offset Line', 'Unité':'Unit', 'En ticks':'In ticks', 'En points':'In points',
   'Au-dessus du prix':'Above price', 'Distance au-dessus':'Distance above', 'Couleur au-dessus':'Color above',
   'En dessous du prix':'Below price', 'Distance en dessous':'Distance below', 'Couleur en dessous':'Color below',
@@ -83,7 +84,8 @@ HFQExt.etude({
     {k:'style',  label:'Style',               type:'select', defaut:'tirets', options:[['plein','Plein'],['tirets','Tirets'],['points','Pointillés']]},
     {k:'ep',     label:'Épaisseur',           type:'number', defaut:1, min:0.5, max:4, pas:0.5},
     {k:'op',     label:'Opacité',             type:'number', defaut:0.85, min:0.05, max:1, pas:0.05},
-    {k:'etiq',   label:'Étiquette',           type:'check',  defaut:true}
+    {k:'etiq',   label:'Étiquette',           type:'check',  defaut:true},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false}
   ],
 
   calcul:calcul,
@@ -97,6 +99,7 @@ HFQExt.etude({
       if(y < F.haut || y > F.bas) return;
       g.trait([[F.droite, y], [v.i >= 0 ? g.x(v.i) : F.gauche, y]],
         {couleur:v.col, opacite:+r.op, epaisseur:+r.ep || 1, pointille:POINTILLE[r.style] || null});
+      if(r.axe && g.etiquette) g.etiquette(v.p, {couleur:v.col, texte:(v.s > 0 ? '+' : '−') + v.d + u});
       // Le prix et la distance au bout droit, du cote oppose au prix.
       if(r.etiq) g.texte(F.droite - 3 * e, y - v.s * 2 * e, v.p.toFixed(dec) + '  ' + (v.s > 0 ? '+' : '−') + v.d + u,
         {couleur:v.col, opacite:+r.op, taille:10, align:'right', base:v.s > 0 ? 'bottom' : 'top'});

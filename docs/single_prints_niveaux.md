@@ -40,6 +40,7 @@ Ce que ça change pour la décision : des repères précis pour graduer un retou
 | Masquer les niveaux pris | Ne garde que les niveaux encore vierges | décochée |
 | Couleur, Style, Épaisseur, Opacité | Aspect des traits et des étiquettes | jaune, plein, 1, 0,85 |
 | Étiquettes | Écrit le pourcentage et le prix au bout du trait | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : niveaux encore vierges, `SP 50 %` | décochée |
 | Notification quand un niveau est pris | Une notification par barre pour les niveaux affichés qu'elle prend ; l'historique ne sonne pas ; bougies et footprint seulement | décochée |
 | Légende | Écrit en haut à gauche pourquoi rien n'est tracé, ou la séance attendue | cochée |
 
@@ -94,6 +95,7 @@ What it changes for the decision: precise marks to grade a return into the zone.
 | Hide taken levels | Keeps only the levels still untouched | unchecked |
 | Color, Style, Thickness, Opacity | Look of the lines and labels | yellow, solid, 1, 0.85 |
 | Labels | Writes the percentage and price at the end of the line | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: levels still untouched, `SP 50 %` | unchecked |
 | Notification when a level is taken | One notification per bar for the displayed levels it takes; history stays silent; candles and footprint only | unchecked |
 | Legend | Writes at the top left why nothing is drawn, or the session awaited | checked |
 

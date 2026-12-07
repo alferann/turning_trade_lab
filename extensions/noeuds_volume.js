@@ -52,6 +52,7 @@ function cleBarre(b){ return b ? (b._date || '') + ':' + b.m : ''; }
 var DESC = 'HVN, LVN, ledges et shelves détectés sur les panneaux de profil de volume du graphe (séance, fenêtre visible, composite), tracés en zones.';
 var DESC_EN = 'HVN, LVN, ledges and shelves detected on the chart\'s volume profile panels (session, visible window, composite), drawn as zones.';
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Nœuds du profil de volume':'Volume profile nodes', 'Profil analysé':'Profile analyzed',
   'Panneaux de profil ouverts':'Open profile panels', 'Séance (SVP)':'Session (SVP)',
   'Fenêtre visible (CVP)':'Visible window (CVP)', 'Composite N séances (CMP)':'Composite N sessions (CMP)',
@@ -329,6 +330,7 @@ var def = {
     {k:'lissage', label:'Lissage (rangées)', type:'number', defaut:2, min:0, max:8, pas:1},
     {k:'opac', label:'Opacité des zones', type:'number', defaut:0.1, min:0, max:0.5, pas:0.02},
     {k:'etiq', label:'Étiquettes', type:'check', defaut:true},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
     {k:'legende', label:'Légende', type:'check', defaut:true}
   ].concat(
     sousSection('hvn', 'HVN : nœuds de volume élevé', [{k:'hvnProm', label:'Proéminence mini (% du POC)', type:'number', defaut:15, min:1, max:100, pas:1}], '#ff8c0a'),
@@ -362,17 +364,18 @@ var def = {
           if(T === 'ledge'){
             if(y < F.haut || y > F.bas) continue;
             g.ligne(z.prix, {couleur:col, epaisseur:1.5, opacite:0.9});
-            etiq.push({y:y, s:tr(z.dessous ? 'Ledge haut' : 'Ledge bas') + nom, col:col});
+            etiq.push({y:y, p:z.prix, s:tr(z.dessous ? 'Ledge haut' : 'Ledge bas') + nom, col:col});
             continue;
           }
           var y0 = g.y(z.haut), y1 = g.y(z.bas);
           if(Math.max(y0, y1) < F.haut || Math.min(y0, y1) > F.bas) continue;
           if(r.opac > 0) g.zone(z.bas, z.haut, {couleur:col, opacite:r.opac});
           if(T !== 'shelf') g.ligne(z.prix, {couleur:col, opacite:0.6, pointille:T === 'lvn' ? [4, 3] : null});
-          etiq.push({y:T === 'shelf' ? (y0 + y1) / 2 : y, s:(T === 'shelf' ? 'Shelf' : T.toUpperCase()) + nom, col:col});
+          etiq.push({y:T === 'shelf' ? (y0 + y1) / 2 : y, p:T === 'shelf' ? (z.haut + z.bas) / 2 : z.prix, s:(T === 'shelf' ? 'Shelf' : T.toUpperCase()) + nom, col:col});
         }
       }
     }
+    if(r.axe && g.etiquette) for(var a = 0; a < etiq.length; a++) if(etiq[a].y >= F.haut && etiq[a].y <= F.bas) g.etiquette(etiq[a].p, {couleur:etiq[a].col, texte:etiq[a].s});
     if(!r.etiq) return;
     // Etiquettes au bord droit ; une etiquette trop proche de la precedente saute.
     etiq.sort(function(a, b){ return a.y - b.y; });

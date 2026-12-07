@@ -64,6 +64,7 @@ var DESC = {fr:'Profil de volume de la séance, d\'une séance US, Asie ou Europ
             en:'Volume profile of the session, a US, Asian or European session, the week or the month: buyers and sellers stacked, POC, VAH and VAL, previous periods. Instance '};
 var DESC_FIN = {fr:' sur quatre (A à D), pour superposer plusieurs profils.', en:' of four (A to D), to stack several profiles.'};
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Journalier (séance du graphe)':'Daily (chart session)', 'Séance US (RTH)':'US session (RTH)', 'Séance Asie':'Asian session',
   'Séance Europe':'European session', 'Hebdomadaire (semaine ISO)':'Weekly (ISO week)', 'Séance US':'US session',
   'Périodes précédentes':'Previous periods', 'Période en cours':'Current period', 'Collée au bord droit':'Pinned to the right edge',
@@ -760,10 +761,13 @@ function dessine(C, rang, g, r){
 
   R = X.cour;
   if(!R || masque) return;
+  var nom = function(niv){ return (PREFIXE[T] || '') + niv + (SUFFIXE[T] ? ' ' + tr(SUFFIXE[T]) : ''); };
+  var niv = [['POC', R.poc, r.pocL, r.pocLC], ['VAH', R.vah, r.vaL, r.vaLC], ['VAL', R.val, r.vaL, r.vaLC]];
+  // Etiquettes d'axe : niveaux de la periode en cours.
+  if(r.axe && g.etiquette) for(k = 0; k < niv.length; k++) if(niv[k][2]) g.etiquette(niv[k][1] * t, {couleur:niv[k][3], texte:nom(niv[k][0])});
   // Prix des niveaux au-dessus de leur ligne, au bord gauche ou au debut de la periode.
   if(r.etiq){
-    var nom = function(niv){ return (PREFIXE[T] || '') + niv + (SUFFIXE[T] ? ' ' + tr(SUFFIXE[T]) : ''); };
-    var xl = x0 + 4 * e, niv = [['POC', R.poc, r.pocL, r.pocLC], ['VAH', R.vah, r.vaL, r.vaLC], ['VAL', R.val, r.vaL, r.vaLC]];
+    var xl = x0 + 4 * e;
     for(k = 0; k < niv.length; k++) if(niv[k][2])
       g.texte(xl, g.y(niv[k][1] * t) - 2 * e, nom(niv[k][0]) + ' ' + prix(niv[k][1], t), {couleur:niv[k][3], taille:10, base:'bottom'});
   }
@@ -816,6 +820,7 @@ function reglages(periode){
     {k:'vaLE',     label:'Épaisseur', type:'number', defaut:1, min:0.5, max:5, pas:0.5},
     {k:'vaLO',     label:'Opacité', type:'number', defaut:0.9, min:0, max:1, pas:0.05},
     {k:'etiq',     label:'Étiquettes à gauche', type:'check', defaut:true},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
     {k:'legende',  label:'Légende', type:'check', defaut:true}
   ];
 }

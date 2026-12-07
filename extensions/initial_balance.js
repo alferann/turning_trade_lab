@@ -28,7 +28,7 @@ var FORME = 0.55;
 var DESC = 'Haut et bas des N premières minutes de la séance en cours, RTH (Initial Balance, opening range) ou ETH, avec la zone, en formation pendant la fenêtre ; haut et bas de la nuit (OVH, OVL) en option. Masqué si la fenêtre n\'est pas chargée en entier.';
 var DESC_EN = 'High and low of the first N minutes of the current session, RTH (Initial Balance, opening range) or ETH, with the zone, developing during the window; overnight high and low (OVH, OVL) as an option. Hidden if the window is not fully loaded.';
 var EN = {
-  'Initial Balance':'Initial Balance', 'Séance de référence':'Reference session', 'RTH (09:30 ET)':'RTH (09:30 ET)', 'ETH (18:00 ET)':'ETH (18:00 ET)',
+  'Initial Balance':'Initial Balance', 'Étiquettes d\'axe':'Axis labels', 'Séance de référence':'Reference session', 'RTH (09:30 ET)':'RTH (09:30 ET)', 'ETH (18:00 ET)':'ETH (18:00 ET)',
   'Durée (minutes)':'Duration (minutes)', 'Noms des niveaux':'Level names', 'IBH / IBL':'IBH / IBL', 'ORH / ORL':'ORH / ORL',
   'Style':'Style', 'Étiquettes à gauche':'Labels on the left', 'Prix dans les étiquettes':'Prices in labels', 'Légende':'Legend',
   'en formation':'developing', 'jusqu\'à':'until',
@@ -196,6 +196,7 @@ HFQExt.etude({
     sousSection('ov', 'Haut et bas de la nuit (OVH, OVL)', '#b98bff', 'tirets', 1, 0.8),
     [{k:'etiq', label:'Étiquettes à gauche', type:'check', defaut:true},
      {k:'etiqPrix', label:'Prix dans les étiquettes', type:'check', defaut:true},
+     {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
      {k:'legende', label:'Légende', type:'check', defaut:true}]),
   calcul:calcul,
   outils:{dateDe:dateDe, dureeTf:dureeTf, heure:heure},
@@ -214,6 +215,7 @@ HFQExt.etude({
         if(!(y >= F.haut && y <= F.bas)) return;
         g.trait([[x0, y], [F.droite, y]], {couleur:r[v.k + 'C'], epaisseur:+r[v.k + 'E'] || 1, opacite:op,
           pointille:attenue ? POINTILLE.tirets : POINTILLE[r[v.k + 'T']] || null});
+        if(r.axe && g.etiquette) g.etiquette(v.p, {couleur:r[v.k + 'C'], texte:v.nom});
         if(r.etiq) g.texte(xe, y - 2 * e, v.nom + (r.etiqPrix ? ' ' + v.p.toFixed(dec) : ''), {couleur:r[v.k + 'C'], opacite:op, taille:10, base:'bottom'});
       });
     };

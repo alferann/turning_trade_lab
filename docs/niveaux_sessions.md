@@ -43,6 +43,7 @@ Ce que ça change pour la décision : des cibles et des zones de réaction connu
 | Épaisseur | Épaisseur des traits, de 0,5 à 4 | 1 |
 | Opacité | Opacité des traits et des étiquettes, de 0,05 à 1 | 0,85 |
 | Étiquettes | Nom de la session et H ou L sur les traits | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : niveaux encore en jeu (trait jusqu'au bord droit), nom de la session et H ou L | décochée |
 | Position des étiquettes | À gauche, au début du trait (ou au bord gauche), ou à droite, au bout du trait | à gauche |
 
 Les bornes, les noms et les couleurs se changent dans Turning Trade : menu du graphe, Sessions du monde. Les cases « Compter cette session » de ce panneau n'y changent rien : l'étude prend toujours les quatre sessions, et seules ses propres cases choisissent celles qu'elle affiche. Pas besoin non plus d'afficher les bandes de session sur le graphe.
@@ -104,6 +105,7 @@ Labels below are those shown when Turning Trade is set to English.
 | Thickness | Line thickness, from 0.5 to 4 | 1 |
 | Opacity | Opacity of lines and labels, from 0.05 to 1 | 0.85 |
 | Labels | Session name and H or L on the lines | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: levels still in play (line to the right edge), session name and H or L | unchecked |
 | Label position | Left, at the start of the line (or the left edge), or right, at its end | left |
 
 Bounds, names and colours are changed in Turning Trade: chart menu, World sessions. The panel's "Count this session" boxes make no difference: the study always takes all four sessions, and only its own boxes choose which ones it shows. Session bands do not need to be shown on the chart either.

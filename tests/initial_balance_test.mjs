@@ -34,10 +34,11 @@ const ref = (B, a, b) => { const W = B.filter(x => !x._trou && (x._date || x._sd
 
 // Fake chart: 2 px per bar, prices projected as is.
 const graphe = (B, o = {}) => {
-  const traits = [], textes = [], rects = [];
+  const traits = [], textes = [], rects = [], tags = [];
   return Object.assign({ n: B.length, tick: 0.25, echelle: 1, premiere: 0, derniere: B.length - 1, seance: 'eth', tf: 1, sym: 'ES',
     cadre: { gauche: 0, droite: 1e6, haut: -1e9, bas: 1e9 }, barre: i => B[i], x: i => i * 2, y: v => v,
     ctx: { save() {}, restore() {}, fillRect(x, y, w, h) { rects.push({ x, y, w, h, c: this.fillStyle, a: this.globalAlpha }); } },
+    etiquette(p, opt) { tags.push({ p, opt }); }, tags,
     trait(p, opt) { traits.push({ p: Array.from(p, q => [...q]), opt: Object.assign({}, opt) }); }, texte(x, y, t, opt) { textes.push({ x, y, t, opt }); },
     traits, textes, rects }, o);
 };
@@ -132,6 +133,11 @@ const calc = (B, r = {}, o = {}) => frais().calcul(graphe(B, o), avec(r));
   assert.ok(gf.textes.some(t => t.t.startsWith('ORH ')) && gf.textes.some(t => /en formation, jusqu'à 10:00 ET/.test(t.t)), 'noms ORH/ORL, légende');
   assert.ok(gf.rects[0].a < defaut.zoneO, 'zone atténuée');
 
+  assert.equal(g.tags.length, 0, 'étiquettes d\'axe décochées par défaut');
+  const ga = graphe(histo);
+  E.dessine(ga, avec({ ov: true, axe: true }));
+  assert.deepEqual(ga.tags.map(t => t.opt.texte).sort(), ['IBH', 'IBL', 'OVH', 'OVL'], 'étiquettes d\'axe IBH, IBL, OVH, OVL');
+  assert.ok(ga.tags.some(t => t.opt.texte === 'IBH' && t.p === x.h && t.opt.couleur === defaut.hautC), 'IBH au prix du haut');
   const gs = graphe(histo);
   E.dessine(gs, avec({ haut: false, zone: false, etiq: false, legende: false }));
   assert.ok(gs.traits.length === 1 && !gs.rects.length && !gs.textes.length, 'tout se décoche');
