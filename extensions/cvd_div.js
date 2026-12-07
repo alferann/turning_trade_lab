@@ -539,18 +539,41 @@ function meches(g, S, d0, t0){
 // Un calcul par image, partage par les deux etudes : la cle change avec la
 // fenetre, la derniere barre (prix et delta), les reglages de detection et
 // l'arrivee des trous lus chez TT (TROUS.v).
-var CACHE = {cle:'', S:null};
+// En direct (derniere barre du graphe a l'ecran, meme largeur de vue, memes
+// reglages et trous), un tick ne relance le calcul qu'une fois par CADENCE_MS :
+// chaque tick refaisait pivots et divergences sur tout l'ecran plus 300 barres
+// (5 ms pour 3000 barres, 10 a 13 ms au pire), et le volet etait suspendu a
+// 10 ms par image sur 3 images (2026-12-07). Choix de l'utilisateur : volet,
+// divergences en formation et alertes jusqu'a 250 ms en retard.
+var CACHE = {cle:'', fixe:'', S:null, t:-Infinity, minuteur:false}, CADENCE_MS = 250;
 function cleDe(g, r){
   var V = vue(g), b = g.barre(V[1]) || {};
   var L = (typeof g.niveaux === 'function') ? g.niveaux(V[1]) : null;
   return [g.sym, g.tf, g.seance, g.n, V[0], V[1], b.c, b.h, b.l, (L && L.n) ? L.deltaTotal() : 0, TROUS.v,
           DETECTION.map(function(d){ return r[d.k]; }).join('|')].join('|');
 }
+// Ce qu'un tick du direct ne change pas ; vide hors du bord droit.
+function fixeDe(g, r){
+  var V = vue(g);
+  if(V[1] !== (g.n | 0) - 1) return '';
+  return [g.sym, g.tf, g.seance, V[1] - V[0], TROUS.v, DETECTION.map(function(d){ return r[d.k]; }).join('|')].join('|');
+}
 function calcCache(g, r){
   var k = cleDe(g, r);
-  if(k !== CACHE.cle){ CACHE.cle = k; CACHE.S = calc(g, r); }
+  if(k !== CACHE.cle){
+    var f = fixeDe(g, r), t = maintenant();
+    if(f && f === CACHE.fixe && CACHE.S && t - CACHE.t < CADENCE_MS){
+      // Le dernier etat sera dessine meme si aucun tick ne suit.
+      if(!CACHE.minuteur && typeof setTimeout !== 'undefined' && HFQExt.redessiner){
+        CACHE.minuteur = true;
+        setTimeout(function(){ CACHE.minuteur = false; try{ HFQExt.redessiner(); }catch(_){} }, CADENCE_MS - (t - CACHE.t));
+      }
+      return CACHE.S;
+    }
+    CACHE.cle = k; CACHE.fixe = f; CACHE.t = t; CACHE.S = calc(g, r);
+  }
   // Lecture de l'amorce inachevee : rien a garder, l'image suivante la reprend.
-  if(CACHE.S && CACHE.S.attente){ CACHE.cle = ''; return null; }
+  if(CACHE.S && CACHE.S.attente){ CACHE.cle = ''; CACHE.fixe = ''; return null; }
   return CACHE.S;
 }
 
