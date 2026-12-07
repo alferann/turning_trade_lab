@@ -17,7 +17,7 @@ Lire d'un coup d'œil le sens du flux de fond, pour ne chercher que des entrées
 ## Lire le graphe
 
 - Zone et MM vertes : flux haussier. Rouges : flux baissier.
-- Rien de tracé : la fenêtre de la MM lente contient des données manquantes (voir Limites).
+- Rien de tracé au début du graphe : la MM lente attend ses 50 premières barres.
 
 ## Réglages
 
@@ -30,8 +30,7 @@ Lire d'un coup d'œil le sens du flux de fond, pour ne chercher que des entrées
 ## Limites connues
 
 - Graphes en bougies seulement.
-- Pas de MM sur données manquantes. Une barre de comblement, un écart dans la séance, une séance coupée avant sa fin ou entamée en retard, un jour ouvré absent ou un trou connu de TT (graphes en ticks, volume, range) coupent les deux MM. Elles repartent de zéro après le trou et ne reparaissent qu'une fois leur fenêtre pleine (50 barres après le trou pour la lente).
-- Sur un graphe en ticks, la fin d'une séance n'est jugée qu'à 60 minutes près.
+- Comme les moyennes de Turning Trade, les MM continuent à travers les données manquantes (TT fermé, coupure, jour absent) : elles ne sont ni coupées ni remises à zéro, mais juste après un trou leur fenêtre mêle des barres d'avant et d'après. Les barres de comblement de TT ne comptent pas : le trait les enjambe.
 - Rapide égale à la lente : le flux compte comme baissier.
 
 ---
@@ -55,7 +54,7 @@ Read the underlying flow at a glance, to look only for entries in its direction,
 ## Reading the chart
 
 - Green zone and averages: bullish flow. Red: bearish flow.
-- Nothing drawn: the slow average's window holds missing data (see Known limits).
+- Nothing drawn at the start of the chart: the slow average waits for its first 50 bars.
 
 ## Settings
 
@@ -68,6 +67,5 @@ Read the underlying flow at a glance, to look only for entries in its direction,
 ## Known limits
 
 - Candle charts only.
-- No average on missing data. A filler bar, a gap inside a session, a session cut before its end or joined late, a missing business day or a hole TT knows of (tick, volume and range charts) cut both averages. They restart from scratch after the gap and only come back once their window is full (50 bars after the gap for the slow one).
-- On a tick chart, the end of a session is only checked within 60 minutes.
+- Like Turning Trade's own averages, they carry on across missing data (TT closed, outage, missing day): neither cut nor restarted, but right after a gap their window mixes bars from before and after it. TT's filler bars do not count: the line steps over them.
 - Fast equal to slow: the flow counts as bearish.

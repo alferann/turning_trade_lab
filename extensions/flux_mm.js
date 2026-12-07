@@ -2,16 +2,15 @@
 // clotures. Flux haussier tant que la rapide est au-dessus de la lente : les
 // deux MM et la zone entre elles prennent la couleur haussiere, la couleur
 // baissiere sinon ; la couleur change au point exact du croisement.
-// Rien sur donnees manquantes : une barre de comblement, un ecart dans la
-// seance, une seance coupee ou entamee en retard, un jour ouvre absent ou un
-// trou connu de TT (ticks, volume, range) coupe les MM, qui repartent de zero
-// apres le trou et ne reparaissent qu'une fois leur fenetre pleine.
+// Trous de donnees, comme les moyennes de TT (choix de l'utilisateur,
+// 2026-12-07) : les MM suivent les barres sans coupure ni remise a zero, a
+// travers changements de seance, ecarts et jours manquants. Les barres de
+// comblement de TT (`_trou`) ne comptent pas : la fenetre prend les P
+// dernieres vraies clotures et le trait enjambe le comblement.
 (function(){
 
-var TOL = 10, TOL_TICKS = 60;
-
-var DESC = 'Deux moyennes mobiles, rapide et lente : flux haussier quand la rapide est au-dessus de la lente (MM et zone en vert), baissier sinon (en rouge). Masquées sur données manquantes, elles repartent après le trou.';
-var DESC_EN = 'Two moving averages, fast and slow: bullish flow while the fast one is above the slow one (averages and zone in green), bearish otherwise (in red). Hidden on missing data, they restart after the gap.';
+var DESC = 'Deux moyennes mobiles, rapide et lente : flux haussier quand la rapide est au-dessus de la lente (MM et zone en vert), baissier sinon (en rouge). Continues à travers les trous, comme les moyennes de Turning Trade.';
+var DESC_EN = 'Two moving averages, fast and slow: bullish flow while the fast one is above the slow one (averages and zone in green), bearish otherwise (in red). Carried on across gaps, like Turning Trade\'s own averages.';
 var EN = {
   'Flux de moyennes mobiles':'Moving Average Flow', 'Type de moyenne':'Average type', 'Simple':'Simple',
   'Exponentielle':'Exponential', 'Pondérée':'Weighted', 'Période rapide':'Fast period', 'Période lente':'Slow period',
@@ -34,118 +33,40 @@ anglais(EN);
 
 function dateDe(b){ return b ? String(b._date || b._sd || '').slice(0, 10) : ''; }
 function cleBarre(b){ return b ? dateDe(b) + ':' + b.m : ''; }
-function dureeTf(tf){
-  if(typeof tf === 'number' && tf > 0) return tf;
-  var m = /^(\d+)s$/.exec(String(tf || ''));
-  return m ? +m[1] / 60 : null;
-}
 
-// Trous connus de TT sur ticks, volume et range, en minutes de seance (copie de
-// niveaux_sessions.js) : la seance du direct par subGap/subTrous de la page,
-// une seance passee par HFQLiveSeed.ticksJour (en direct, les seances d'avant
-// celle de la derniere barre aussi).
-var TROUS = {cle:'', J:{}};
-function maintenant(){ return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
-function redessiner(){
-  try{ if(typeof setTimeout !== 'undefined' && HFQExt.redessiner) setTimeout(function(){ HFQExt.redessiner(); }, 0); }catch(_){}
-}
-function enDirect(){ try{ return typeof LIVE_ON !== 'undefined' && !!LIVE_ON; }catch(_){ return false; } }
-function trousTicks(g, date){
-  var cle = [g.sym, g.seance].join('|');
-  if(TROUS.cle !== cle){ TROUS.cle = cle; TROUS.J = {}; }
-  if(enDirect() && date === C.jour){
-    var gap = -1, t = [];
-    try{ if(typeof subGap === 'function') gap = subGap(); if(typeof subTrous === 'function') t = (subTrous() || []).slice(); }catch(_){}
-    if(gap >= 0) t.push([0, gap]);
-    return {ok:true, t:t};
-  }
-  var J = TROUS.J[date];
-  if(J && J.exp && maintenant() > J.exp) J = undefined;
-  if(J !== undefined) return J;
-  var LS = typeof HFQLiveSeed !== 'undefined' ? HFQLiveSeed : null;
-  if(!LS || typeof LS.ticksJour !== 'function' || !date) return (TROUS.J[date] = {ok:true, t:[]});
-  TROUS.J[date] = null;
-  var sync = true, fini = function(r){
-    TROUS.J[date] = r && r.ok ? {ok:r.complet !== false || (r.trous || []).length > 0, t:r.trous || []}
-      : r && r.enCours ? {ok:false, t:[], exp:maintenant() + 15000} : {ok:false, t:[]};
-    if(!sync){ C.n = 0; redessiner(); }
-  };
-  try{ LS.ticksJour({sym:g.sym, day:date, session:g.seance, attendre:false}).then(fini, function(){ fini(null); }); }
-  catch(_){ fini(null); }
-  sync = false;
-  return TROUS.J[date];
-}
-
-// Jours de fermeture complete du CME, lus dans HFQSessions.feriesUS ; jours
-// ecourtes (type `reduit`) : cloture a 13:00 ET.
-var FERIES = {};
-function feries(an){
-  if(!FERIES[an]){
-    FERIES[an] = {ferme:{}, reduit:{}};
-    try{ HFQSessions.feriesUS(an).forEach(function(f){ if(FERIES[an][f.type]) FERIES[an][f.type][f.date] = 1; }); }catch(_){}
-  }
-  return FERIES[an];
-}
-function ouvre(ms){
-  var d = new Date(ms);
-  return !!(d.getUTCDay() % 6) && !feries(d.getUTCFullYear()).ferme[d.toISOString().slice(0, 10)];
-}
-function ouvresEntre(a, b){
-  var d = Date.parse(a), f = Date.parse(b), n = 0;
-  if(!(d < f)) return 0;
-  for(d += 864e5; d < f; d += 864e5) if(ouvre(d)) n++;
-  return n;
-}
-// Fin de la seance du graphe en minutes : 23 h en ETH, 6 h 30 en RTH, 13:00 ET les jours ecourtes.
-function finSeance(g, date){
-  var court = !!feries(+String(date).slice(0, 4)).reduit[date];
-  return g.seance === 'rth' ? (court ? 210 : 390) : (court ? 1140 : 1380);
-}
-
-// Donnee manquante entre deux barres valides : ecart dans la seance (au-dela
-// d'une barre plus 10 min en minutes ; trou connu de TT sur ticks, en attente
-// compris), ou changement de seance sans que la precedente aille a sa fin, que
-// la suivante parte de son ouverture, ou avec un jour ouvre absent entre elles.
-// ponytail: sur ticks, la fin d'une seance n'est jugee qu'a 60 min pres ; une barre lente de la nuit peut durer plus.
-function rupture(g, p, b, tf){
-  var dp = dateDe(p), d = dateDe(b), tol = tf ? tf + TOL : TOL_TICKS;
-  if(dp === d){
-    if(+b.m < +p.m) return true;
-    if(tf) return +b.m - +p.m > tol;
-    var T = trousTicks(g, d);
-    return !T || !T.ok || T.t.some(function(h){ return h[0] < +b.m && h[1] > +p.m; });
-  }
-  return !dp || !d || +p.m + (tf || 0) < finSeance(g, dp) - tol || +b.m > tol || ouvresEntre(dp, d) > 0;
-}
-
-// Etat par barre : `run` premier index du troncon continu (-1 sur une barre
-// inutilisable), `f` et `s` les MM rapide et lente (NaN tant que la fenetre
-// n'est pas pleine). Mis a jour depuis la derniere barre tant que celle d'avant
-// reste a son index, recalcule sinon (historique insere par TT, reglages).
-var C = {n:0, sig:'', der:'', x:[], run:[], f:[], s:[]};
-function mm(type, P, i){
-  var x = C.x, A = type === 'f' ? C.f : C.s, k = i - C.run[i] + 1, j, t = 0;
-  if(C.run[i] < 0 || k < P) return NaN;
-  if(C.type === 'ema' && k > P) return A[i - 1] + 2 / (P + 1) * (x[i] - A[i - 1]);
-  if(C.type === 'wma'){ var w = 0; for(j = 0; j < P; j++){ t += x[i - j] * (P - j); w += P - j; } return t / w; }
-  for(j = 0; j < P; j++) t += x[i - j];
+// Etat : `x` les vraies clotures a la suite, `k[i]` le rang de la barre i parmi
+// elles (-1 sur une barre de comblement), `F` et `S` les MM rapide et lente par
+// rang, `f` et `s` par barre (NaN tant que la fenetre n'est pas pleine). Mis a
+// jour depuis la derniere barre tant que celle d'avant reste a son index,
+// recalcule sinon (historique insere par TT, reglages).
+var C = {n:0, sig:'', der:'', x:[], k:[], F:[], S:[], f:[], s:[]};
+function mm(A, P, k){
+  var x = C.x, j, t = 0;
+  if(k < 0 || k + 1 < P) return NaN;
+  if(C.type === 'ema' && k + 1 > P) return A[k - 1] + 2 / (P + 1) * (x[k] - A[k - 1]);
+  if(C.type === 'wma'){ var w = 0; for(j = 0; j < P; j++){ t += x[k - j] * (P - j); w += P - j; } return t / w; }
+  for(j = 0; j < P; j++) t += x[k - j];
   return t / P;
 }
 function calcul(g, r){
-  var n = g.n | 0, tf = dureeTf(g.tf);
+  var n = g.n | 0;
   var Pf = Math.max(1, Math.round(+r.rapide) || 20), Ps = Math.max(1, Math.round(+r.lente) || 50);
   var sig = [g.sym, g.tf, g.seance, r.type, Pf, Ps].join('|'), i0 = 0;
   if(sig === C.sig && C.n > 1 && n >= C.n && cleBarre(g.barre(C.n - 2)) === C.der) i0 = C.n - 1;
-  C.sig = sig; C.type = r.type; C.jour = n ? dateDe(g.barre(n - 1)) : '';
+  C.sig = sig; C.type = r.type;
+  // Rang de la prochaine vraie cloture : apres la derniere vraie barre avant i0.
+  var k = 0;
+  for(var j = i0 - 1; j >= 0; j--) if(C.k[j] >= 0){ k = C.k[j] + 1; break; }
+  C.x.length = C.F.length = C.S.length = k;
   for(var i = i0; i < n; i++){
-    var b = g.barre(i), p = i ? g.barre(i - 1) : null;
-    C.x[i] = b ? +b.c : NaN;
-    if(!b || b._trou || !isFinite(C.x[i])) C.run[i] = -1;
-    else C.run[i] = p && C.run[i - 1] >= 0 && !rupture(g, p, b, tf) ? C.run[i - 1] : i;
-    C.f[i] = mm('f', Pf, i);
-    C.s[i] = mm('s', Ps, i);
+    var b = g.barre(i), c = b ? +b.c : NaN;
+    if(!b || b._trou || !isFinite(c)){ C.k[i] = -1; C.f[i] = C.s[i] = NaN; continue; }
+    C.x[k] = c; C.k[i] = k;
+    C.f[i] = C.F[k] = mm(C.F, Pf, k);
+    C.s[i] = C.S[k] = mm(C.S, Ps, k);
+    k++;
   }
-  C.x.length = C.run.length = C.f.length = C.s.length = n;
+  C.k.length = C.f.length = C.s.length = n;
   C.n = n; C.der = n > 1 ? cleBarre(g.barre(n - 2)) : '';
   return C;
 }
@@ -171,8 +92,8 @@ HFQExt.etude({
 
   calcul:calcul,
 
-  // Un sous-chemin par troncon entre deux barres voisines, coupe au croisement :
-  // un remplissage et deux traces par couleur.
+  // Un sous-chemin par troncon entre deux barres qui ont leurs MM (les barres de
+  // comblement enjambees), coupe au croisement : un remplissage et deux traces par couleur.
   // ponytail: rapide egale a la lente = flux baissier, cas d'egalite exacte des moyennes.
   dessine:function(g, r){
     var S = calcul(g, r), c = g.ctx;
@@ -181,9 +102,9 @@ HFQExt.etude({
     var P = {h:{z:[], f:[], s:[]}, b:{z:[], f:[], s:[]}};
     var x0 = null, f0, s0, d0;
     for(var i = deb - 1; i <= fin; i++){
-      if(!(S.f[i] === S.f[i] && S.s[i] === S.s[i])){ x0 = null; continue; }
+      if(!(S.f[i] === S.f[i] && S.s[i] === S.s[i])){ if(S.k[i] >= 0) x0 = null; continue; }
       var x1 = g.x(i), f1 = g.y(S.f[i]), s1 = g.y(S.s[i]), d1 = S.f[i] - S.s[i];
-      if(x0 !== null && S.run[i] === S.run[i - 1]){
+      if(x0 !== null){
         var k0 = d0 > 0 ? 'h' : 'b', k1 = d1 > 0 ? 'h' : 'b';
         if(k0 === k1) morceau(P[k0], x0, f0, s0, x1, f1, s1);
         else {

@@ -52,7 +52,7 @@ Ce que ça change pour la décision : une divergence confirmée au niveau où vo
 
 Le volet CVD dessine le delta cumulé en chandeliers, un par barre, du cumul d'ouverture au cumul de clôture, avec l'axe zéro. La mèche montre le plus haut et le plus bas atteints par le cumul pendant la barre. Seule la tape (les exécutions une à une) donne cet ordre, et TT ne la fournit que pour la séance affichée, en direct ou rejouée. Une barre n'a donc de mèche que si sa tape redonne exactement son delta : les séances précédentes, ou une barre où la tape commence ou s'interrompt, gardent le corps seul. Au chargement d'une séance chargée, les mèches apparaissent en quelques images.
 
-**Rien n'est tracé sur des données manquantes.** Un CVD n'est juste que cumulé en entier depuis son ancrage. Une séance de CVD (la séance du graphe, ou chacune de ses deux parties avec l'ancrage RTH) prise après son ancrage, ou qui contient une barre de comblement, une barre sans niveaux (son delta est inconnu, pas nul) ou un trou de plus de 10 minutes au-delà de la durée d'une barre (le seuil des marques « sans donnée » de Turning Trade ; sur les graphes en ticks, en volume ou en range, où l'écart entre deux barres n'est que la durée d'une barre, les trous sont ceux que Turning Trade connaît : début de séance ou coupure non rendus par le courtier), n'a ni CVD ni divergence à partir de là, jusqu'à la séance suivante. Ce qui précède le trou est juste et reste tracé. La légende « séance incomplète » le signale en haut à gauche, sur le prix et dans le volet.
+**Données manquantes : comme le CVD de Turning Trade.** Quand des données manquent dans une séance (TT fermé, coupure, barre de comblement, barre sans delta, trou de plus de 10 minutes au-delà de la durée d'une barre sur les graphes en minutes ; sur les graphes en ticks, en volume ou en range, les trous que Turning Trade connaît), le CVD continue : le cumul se poursuit sur les barres qui ont un delta, la zone du trou est grisée dans le volet et la légende « données manquantes » s'affiche en haut à gauche, sur le prix et dans le volet. Une barre sans niveaux prend son delta des volumes acheteur et vendeur de l'archive minute, comme TT. Après un trou, le niveau du CVD est décalé du delta manquant : aucune divergence ne relie deux pivots de part et d'autre d'un trou, et une séance prise en cours est cumulée depuis sa première barre.
 
 ## Configurer
 
@@ -92,7 +92,7 @@ Les réglages de détection, de filtrage et de couleur vivent sur l'étude **Div
 | Point au pivot B, rayon | prix | Marqueur sur le prix |
 | Triangle au pivot B, taille, écart | volet | Marqueur sur le CVD |
 | Écart marqueur → texte, étiquettes, taille, gras | les deux | Texte |
-| Légende : les avertissements en haut à gauche (séance incomplète, aucun delta), sur le prix et dans le volet | les deux | Texte |
+| Légende : les avertissements en haut à gauche (données manquantes, aucun delta), sur le prix et dans le volet | les deux | Texte |
 | Notifier les formations, les confirmées | prix | Alertes de bureau |
 | Style du CVD, axes, couleurs des bougies | volet | Dessin du delta cumulé |
 | Mèches (tape de la séance) | volet | Mèches des chandeliers, là où la tape couvre la barre |
@@ -105,9 +105,9 @@ Les réglages de détection, de filtrage et de couleur vivent sur l'étude **Div
 
 ## Limites connues
 
-- Une séance prise en cours est masquée jusqu'à sa fin. Avec l'ancrage RTH, sa partie RTH revient dès 09h30 : un graphe NQ chargé à partir de 03h21 garde son CVD et ses divergences de la séance de New York.
+- Après un trou, le niveau du CVD est faux d'autant que le delta manquant. Les divergences après le trou restent justes (elles ne comparent que des pivots du même côté), pas le niveau absolu.
 - Les seuils de trou suivent ceux de Turning Trade sur les graphes en minutes. Sur les graphes en ticks, en volume ou en range, l'étude lit les trous connus de Turning Trade (séance du jour : ligne d'état du graphe ; jours passés : réponse du hub) ; un trou que Turning Trade ignore lui échappe aussi.
-- Au premier affichage d'une très longue séance de CVD (graphe en ticks fin, ancrage ETH), la lecture depuis l'ancrage s'étale sur quelques images, sans rien tracer pendant ce temps.
+- Au premier affichage d'une très longue séance de CVD (graphe en ticks fin, ancrage ETH), la lecture depuis l'ancrage s'étale sur quelques images, sans rien tracer pendant ce temps. Une relecture ultérieure (trous arrivés, barres insérées) garde le dernier tracé jusqu'à la fin.
 - En direct, quand le graphe montre la dernière barre, le calcul suit les ticks au plus quatre fois par seconde : le volet, les divergences en formation et les alertes peuvent avoir jusqu'à 250 ms de retard. Défilement, zoom et réglages restent immédiats.
 
 ---
@@ -164,7 +164,7 @@ What it changes for a decision: a confirmed divergence at a level where you alre
 
 The CVD pane draws cumulative delta as candles, one per bar, from the opening to the closing total, with the zero axis. The wick shows the highest and lowest total reached during the bar. Only the tape (trades one by one) gives that order, and TT only serves it for the displayed session, live or replayed. A bar therefore gets a wick only if its tape gives back exactly its delta: earlier sessions, or a bar where the tape starts or breaks off, keep the body alone. When a busy session loads, wicks appear within a few frames.
 
-**Nothing is drawn from missing data.** A CVD is only right when summed in full from its anchor. A CVD session (the chart's session, or each of its two parts with the RTH anchor) joined after its anchor, or holding a filler bar, a bar without levels (its delta is unknown, not zero) or a hole of more than 10 minutes beyond one bar's duration (the threshold of Turning Trade's "no data" marks; on tick, volume or range charts, where the time between two bars is only a bar's length, the holes are those Turning Trade knows: session start or outage not served by the broker) has no CVD nor divergence from there on, until the next session. What comes before the hole is right and stays drawn. The "incomplete session" caption says so at the top left, on price and in the pane.
+**Missing data: like Turning Trade's CVD.** When data is missing inside a session (TT closed, outage, filler bar, bar without delta, hole of more than 10 minutes beyond a bar's duration on minute charts; on tick, volume or range charts, the holes Turning Trade knows), the CVD carries on: the sum goes on over the bars that have a delta, the hole is shaded in the pane and the "missing data" caption shows at the top left, on price and in the pane. A bar without levels takes its delta from the minute archive's buy and sell volumes, as TT does. After a hole, the CVD level is off by the missing delta: no divergence links two pivots across a hole, and a session joined late is summed from its first bar.
 
 ## Settings
 
@@ -204,7 +204,7 @@ Detection, filter and colour settings live on **Divergences CVD · prix**. The C
 | Dot at pivot B, radius | price | Marker on price |
 | Triangle at pivot B, size, gap | pane | Marker on CVD |
 | Marker → text gap, labels, size, bold | both | Text |
-| Legend: the top-left warnings (incomplete session, no delta), on the price and in the pane | both | Text |
+| Legend: the top-left warnings (missing data, no delta), on the price and in the pane | both | Text |
 | Notify forming ones, confirmed ones | price | Desktop alerts |
 | CVD style, axes, candle colors | pane | Cumulative delta drawing |
 | Wicks (session tape) | pane | Candle wicks, where the tape covers the bar |
@@ -217,7 +217,7 @@ Detection, filter and colour settings live on **Divergences CVD · prix**. The C
 
 ## Known limits
 
-- A session joined late is hidden until its end. With the RTH anchor its RTH part comes back from 09:30: an NQ chart loaded from 03:21 keeps its CVD and divergences of the New York session.
+- After a hole, the CVD level is off by the missing delta. Divergences after the hole stay right (they only compare pivots on the same side), not the absolute level.
 - Hole thresholds follow Turning Trade's on minute charts. On tick, volume or range charts the study reads the holes Turning Trade knows (live session: the chart's status line; past days: the hub's answer); a hole Turning Trade misses is missed too.
-- The first time a very long CVD session shows (fine tick chart, ETH anchor), reading it from the anchor spreads over a few frames, with nothing drawn meanwhile.
+- The first time a very long CVD session shows (fine tick chart, ETH anchor), reading it from the anchor spreads over a few frames, with nothing drawn meanwhile. A later re-read (holes arrived, bars inserted) keeps the last drawing until it ends.
 - Live, with the last bar on screen, the computation follows ticks at most four times a second: the pane, forming divergences and alerts can lag by up to 250 ms. Scrolling, zooming and settings stay immediate.

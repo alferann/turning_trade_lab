@@ -323,11 +323,14 @@ function tapeReelle(sym, date) {
 }
 
 // 12. Anchored CVD and missing data. The pane's CVD starts at its anchor even when the screen and its 300-bar
-// lead start after it. A CVD session not loaded from its anchor, holed (over 10 minutes beyond a bar, TT's rule),
-// with filler bars or bars without levels (delta unknown) has no CVD nor divergence from there on, and the
-// caption says so. Two whole archive sessions, redated on consecutive business days.
+// lead start after it. Like TT's own CVD (user's choice, 2026-12-07), a hole (session joined after its anchor,
+// over 10 minutes beyond a bar, filler bars, bars without any delta) does not stop the CVD: the sum carries on
+// over the bars that have a delta, the caption says data is missing, and no divergence links pivots across a
+// hole. A bar without levels takes its delta from the minute archive's buy and sell volumes (av - bv). Two whole
+// archive sessions, redated on consecutive business days; never the last archive session, which may still be
+// recording (the bench failed at 16:15 ET on 2026-12-07 with 44 bars after 13:00).
 {
-  const pleine = s => s.bars[0].m === 0 && s.bars.at(-1).m >= 1320 && s.bars.every((b, k) => !k || b.m - s.bars[k - 1].m <= 11);
+  const pleine = s => s !== db.sessions.at(-1) && s.bars[0].m === 0 && s.bars.at(-1).m >= 1320 && s.bars.every((b, k) => !k || b.m - s.bars[k - 1].m <= 11);
   const P2 = db.sessions.filter(pleine).slice(-2), JR = ['2026-11-05', '2026-11-06'];
   assert.equal(P2.length, 2, 'deux séances pleines dans l\'archive');
   const aplat = S => S.flatMap(s => s.bars.map(b => Object.assign({ _date: s.date }, b)));
@@ -339,7 +342,7 @@ function tapeReelle(sym, date) {
     B.forEach((b, i) => { const k = b._date + (anc === 'rth' && b.m >= 930 ? 'R' : ''); if (k !== cle) { cum = 0; cle = k; } cum += J(b.lv).deltaTotal(); out[i] = cum; });
     return out; };
   // Pane line (style 'ligne', y = CVD) by bar index, and the texts drawn, in a fresh load unless told otherwise.
-  const MSG_VOLET = 'CVD : masqué sur une séance incomplète', MSG_PRIX = 'Divergences CVD : masquées sur une séance incomplète';
+  const MSG_VOLET = 'CVD : données manquantes, cumul poursuivi (trou grisé)', MSG_PRIX = 'Divergences CVD : données manquantes, aucune divergence à travers un trou';
   const volet = (B, premiere, anc = 'rth', frais = true) => {
     if (frais) ({ prix, cvd } = charger());
     surch = { anc }; const rl = Object.assign(defaut(cvd), { style: 'ligne' }), rec = image(cvd, B, premiere, B.length - 1, rl);
@@ -356,30 +359,44 @@ function tapeReelle(sym, date) {
   // Scrolling right, left, into the other session and back, in one load: same levels as a fresh reading.
   ({ prix, cvd } = charger());
   for (const p of [a1300, a1300 - 40, a1300 + 25, s1 + 450, 700, a1300 - 200]) egal(volet(B, p, 'eth', false), ancre(B, 'eth'), 'défilement à ' + p);
-  // Joined late (NQ minute history from 03:21 ET on 2026-10-27): with the ETH anchor nothing of that session,
-  // with the RTH anchor its RTH part only, from 09:30.
+  // Joined late (NQ minute history from 03:21 ET on 2026-10-27): summed from its first bar, with either anchor,
+  // caption on the pane and on the price.
   {
-    const Bl = avecJour(b => b.filter(x => x.m >= 561)), l1 = Bl.findIndex(b => b._date === JR[1]), A = ancre(Bl, 'rth');
-    const E = volet(Bl, l1, 'eth'), R = volet(Bl, l1, 'rth');
-    assert.ok(Object.keys(E.cv).length === 0 && E.txt.includes(MSG_VOLET), 'prise à 03:21, ancrage ETH : rien, légende');
-    assert.ok(Object.keys(R.cv).every(i => Bl[i].m >= 930 && R.cv[i] === A[i]) && Object.keys(R.cv).length > 300 && R.txt.includes(MSG_VOLET), 'prise à 03:21, ancrage RTH : RTH seul');
-    const sp = signaux(prix, { conf: 'pivot', anc: 'eth' }, Bl, l1);
-    assert.ok(sp.every(s => s.a < l1 && s.b < l1), 'prise à 03:21 : aucune divergence sur la séance');
+    const Bl = avecJour(b => b.filter(x => x.m >= 561)), l1 = Bl.findIndex(b => b._date === JR[1]);
+    for (const anc of ['eth', 'rth']) {
+      const V = volet(Bl, l1, anc), A = ancre(Bl, anc);
+      assert.ok(Object.keys(V.cv).some(i => +i >= l1 && Bl[i].m < 930), 'prise à 03:21, ancrage ' + anc + ' : tracée dès 03:21');
+      egal(V, A, 'prise à 03:21, ancrage ' + anc);
+      assert.ok(V.txt.includes(MSG_VOLET), 'prise à 03:21, ancrage ' + anc + ' : légende');
+    }
     surch = { anc: 'eth' }; const rec = image(prix, Bl, l1, Bl.length - 1, Object.assign(defaut(prix), { anc: 'eth' }));
     assert.ok(rec.some(x => x.k === 'texte' && x.s === MSG_PRIX), 'légende sur le prix');
   }
-  // Inside the second session's RTH from 10:10 ET (m 1000): filler bars (three, too short for the hole rule),
-  // bars without levels, a 30-minute hole. CVD up to there, nothing after; a 5-minute hole passes.
-  const coupe = (nom, Bx, depuis) => {
+  // Inside the second session's RTH from 10:10 ET (m 1000): filler bars, bars without levels, a 30-minute hole.
+  // No point on the hole's bars, the sum carried on over the others, caption, no divergence across the hole;
+  // a 5-minute hole is not one.
+  const coupe = (nom, Bx, d0, d1) => {
     const V = volet(Bx, s1 + 500), A = ancre(Bx, 'rth'), k = Object.keys(V.cv).map(Number);
-    assert.ok(k.some(i => Bx[i].m >= 950 && Bx[i].m < 1000) && k.every(i => !(Bx[i]._date === JR[1] && Bx[i].m >= depuis) && V.cv[i] === A[i]), nom);
+    assert.ok(k.some(i => Bx[i].m >= 950 && Bx[i].m < 1000) && k.some(i => Bx[i]._date === JR[1] && Bx[i].m >= 1040), nom + ' : tracé avant et après');
+    assert.ok(k.every(i => !(Bx[i]._date === JR[1] && Bx[i].m >= d0 && Bx[i].m < d1)), nom + ' : rien sur le trou');
+    egal(V, A, nom);
     assert.ok(V.txt.includes(MSG_VOLET), nom + ' : légende');
+    const sp = signaux(prix, { anc: 'rth', conf: 'pivot' }, Bx, s1 + 300), t0 = Bx.findIndex(b => b._date === JR[1] && b.m >= d0);
+    assert.ok(sp.length > 0 && sp.every(s => s.b < t0 || s.a >= t0), nom + ' : aucune divergence à travers le trou');
   };
-  coupe('barres de comblement', avecJour(b => b.map(x => x.m >= 1000 && x.m < 1003 ? { m: x.m, o: x.o, h: x.o, l: x.o, c: x.o, lv: [], _trou: true } : x)), 1000);
-  coupe('barres sans niveaux', avecJour(b => b.map(x => x.m >= 1000 && x.m < 1003 ? Object.assign({}, x, { lv: [] }) : x)), 1000);
-  coupe('trou de 30 minutes', avecJour(b => b.filter(x => x.m < 1000 || x.m >= 1030)), 1030);
+  coupe('barres de comblement', avecJour(b => b.map(x => x.m >= 1000 && x.m < 1003 ? { m: x.m, o: x.o, h: x.o, l: x.o, c: x.o, lv: [], _trou: true } : x)), 1000, 1003);
+  coupe('barres sans niveaux', avecJour(b => b.map(x => x.m >= 1000 && x.m < 1003 ? Object.assign({}, x, { lv: [] }) : x)), 1000, 1003);
+  coupe('trou de 30 minutes', avecJour(b => b.filter(x => x.m < 1000 || x.m >= 1030)), 1000, 1030);
   const B5 = avecJour(b => b.filter(x => x.m < 1000 || x.m >= 1005));
   egal(volet(B5, s1 + 500), ancre(B5, 'rth'), 'trou de 5 minutes');
+  assert.ok(!volet(B5, s1 + 500).txt.includes(MSG_VOLET), 'trou de 5 minutes : pas de légende');
+  // Bars without levels but with the archive's buy and sell volumes: delta av - bv, no hole.
+  {
+    const Bv = avecJour(b => b.map(x => x.m >= 1000 && x.m < 1010 ? Object.assign({}, x, { lv: [], av: J(x.lv).deltaTotal() + 50, bv: 50 }) : x));
+    const V = volet(Bv, s1 + 500);
+    egal(V, ancre(B, 'rth'), 'barres à bv/av : delta de l\'archive');
+    assert.ok(Object.keys(V.cv).some(i => Bv[i]._date === JR[1] && Bv[i].m === 1005) && !V.txt.includes(MSG_VOLET), 'barres à bv/av : tracées, pas de légende');
+  }
   // A whole chart without levels keeps its own message.
   assert.ok(volet(B.map(x => Object.assign({}, x, { lv: [] })), s1).txt.includes('CVD : aucun delta par barre sur ce graphe'), 'graphe sans niveaux');
   // TT's filler block for a missing day (bars _trou at minute 0 dated that day): masked, the next day anchored.
@@ -387,14 +404,15 @@ function tapeReelle(sym, date) {
     const c0 = P2[0].bars.at(-1).c, bouche = Array.from({ length: 8 }, () => ({ _trou: true, m: 0, o: c0, h: c0, l: c0, c: c0, lv: [] }));
     const B3 = aplat([base[0], { date: '2026-11-06', bars: bouche }, { date: '2026-11-09', bars: P2[1].bars }]), t0 = B3.findIndex(b => b._trou);
     const V = volet(B3, t0 - 5, 'eth'), A = ancre(B3, 'eth');
-    assert.ok(Object.keys(V.cv).every(i => !B3[i]._trou && V.cv[i] === A[i]) && Object.keys(V.cv).some(i => +i > t0 + 8) && V.txt.includes(MSG_VOLET), 'jour comblé par TT');
+    assert.ok(Object.keys(V.cv).every(i => !B3[i]._trou && V.cv[i] === A[i]) && Object.keys(V.cv).some(i => +i > t0 + 8), 'jour comblé par TT : rien sur le comblement, lendemain ancré');
   }
   // Footprint, no dates: CVD sessions split on the minute going back (with the ETH anchor too), late join seen.
   {
     const sans = Bx => Bx.map(b => { const c = Object.assign({}, b); delete c._date; return c; });
     for (const anc of ['eth', 'rth']) egal(volet(sans(B), a1300, anc), ancre(B, anc), 'footprint, ancrage ' + anc);
     const Bl = avecJour(b => b.filter(x => x.m >= 561)), l1 = Bl.findIndex(b => b._date === JR[1]), V = volet(sans(Bl), l1, 'eth');
-    assert.ok(Object.keys(V.cv).length === 0 && V.txt.includes(MSG_VOLET), 'footprint : séance prise à 03:21');
+    egal(V, ancre(Bl, 'eth'), 'footprint : séance prise à 03:21');
+    assert.ok(V.txt.includes(MSG_VOLET), 'footprint : séance prise à 03:21, légende');
   }
   // A wick ends where the next chart bar starts, even when that bar is masked: 09:28 keeps its wick while 09:29 has no
   // levels and 09:30 opens the RTH CVD (one +1 print a minute from 09:27 to 09:29).
@@ -454,22 +472,22 @@ function tapeReelle(sym, date) {
       ({ prix, cvd } = charger(Object.assign(ctx(), extra))); surch = { anc: 'eth' };
       const rl = Object.assign(defaut(cvd), { style: 'ligne' }), rec = image(cvd, B, 0, B.length - 1, rl, tf);
       const t = rec.find(x => x.k === 'trait' && x.o.couleur === rl.ccvd);
-      return { idx: t ? t.p.filter(p => isFinite(p[0])).map(p => p[0]) : [], legende: rec.some(x => x.k === 'texte' && /incomplète/.test(x.s)) };
+      return { idx: t ? t.p.filter(p => isFinite(p[0])).map(p => p[0]) : [], legende: rec.some(x => x.k === 'texte' && /manquantes/.test(x.s)) };
     };
     const a = points('100t');
     assert.ok(a.idx.includes(300) && a.idx.includes(700) && !a.legende, 'ticks : barres de 99 min, deux séances entières tracées');
     TR = { [d1]: [[300, 320]] };
     const b = points('100t');
-    assert.ok(b.idx.some(i => i < i300) && !b.idx.some(i => i >= i300 && i < 400) && b.idx.includes(700) && b.legende, 'ticks : trou du hub, séance masquée à partir du trou');
+    assert.ok(b.idx.includes(i300 + 5) && b.idx.includes(700) && b.legende, 'ticks : trou du hub, cumul poursuivi, légende');
     TR = {}; GAP = 700;
     const c = points('100t', { LIVE_ON: true });
-    assert.ok(c.idx.includes(300) && !c.idx.some(i => i >= 400) && c.legende, 'ticks : début de séance non rendu, séance du direct masquée');
+    assert.ok(c.idx.includes(300) && c.idx.includes(700) && c.legende, 'ticks : début de séance non rendu, tracée, légende');
     GAP = -1; ST = [[200, 210]];
     const e = points('100t', { LIVE_ON: true });
-    assert.ok(e.idx.includes(300) && e.idx.some(i => i >= 400 && i < i200) && !e.idx.some(i => i >= i200), 'ticks : coupure du direct, masquée à partir d\'elle');
+    assert.ok(e.idx.includes(300) && e.idx.includes(i200 + 5) && e.legende, 'ticks : coupure du direct, cumul poursuivi, légende');
     ST = [];
     const m = points(1);
-    assert.ok(m.idx.some(i => i < 50) && !m.idx.some(i => i >= 50 && i < 400) && m.legende, 'minutes : un écart de 99 min reste un trou');
+    assert.ok(m.idx.includes(60) && m.legende && !a.legende, 'minutes : un écart de 99 min reste un trou');
     ({ prix, cvd } = charger()); surch = {};
   }
 }

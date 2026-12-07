@@ -1,10 +1,9 @@
 // Self-check for extensions/flux_mm.js on real ES bars baked by Turning Trade: simple,
-// exponential and weighted averages against a brute force, cut by missing data (filler bar,
-// hole in a session, missing business day, session joined late, known TT holes on a tick
-// chart) and restarted after it, bar-by-bar growth with a live bar, history inserted in the
-// middle, drawing (colors split at the crossing) and cost.
-// Run: node tests/flux_mm_test.mjs   (from the repo root; TT_DATA overrides the data folder,
-// TT_PAYLOAD the payload folder)
+// exponential and weighted averages against a brute force, carried on across missing data like
+// TT's own averages (hole in a session, missing business day, session cut or joined late), TT's
+// filler bars skipped, bar-by-bar growth with a live bar, history inserted in the middle, drawing
+// (colors split at the crossing, filler bars bridged) and cost.
+// Run: node tests/flux_mm_test.mjs   (from the repo root; TT_DATA overrides the data folder)
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
@@ -12,14 +11,12 @@ import path from 'node:path';
 
 const RACINE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SRC = fs.readFileSync(path.join(RACINE, 'extensions/flux_mm.js'), 'utf8');
-const PAYLOAD = process.env.TT_PAYLOAD || '/usr/lib/TurningTrade Terminal/payload';
-const HFQSessions = (() => { const c = {}; vm.runInContext(fs.readFileSync(path.join(PAYLOAD, 'hfq-sessions.js'), 'utf8'), vm.createContext(c)); return c.HFQSessions; })();
 const DB = path.join(process.env.TT_DATA || path.join(process.env.HOME, '.local/share/TurningTrade'), '_footprint_db_rec_ES.json');
 
 const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
 // Whole sessions of the archive (18:00 to 17:00 ET, no hole over 10 minutes), redated on business
 // days from Thursday 2026-11-05 so the chart crosses a weekend.
-const pleine = s => s.bars[0].m === 0 && s.bars.at(-1).m >= 1379 && s.bars.every((b, k) => !k || b.m - s.bars[k - 1].m <= 11);
+const pleine = s => s !== db.sessions.at(-1) && s.bars[0].m === 0 && s.bars.at(-1).m >= 1379 && s.bars.every((b, k) => !k || b.m - s.bars[k - 1].m <= 11);
 const R = db.sessions.filter(pleine).slice(-4);
 assert.ok(R.length >= 3, 'au moins trois séances pleines dans l\'archive');
 const ouvres = (d, n) => { const out = []; for (let t = Date.parse(d); out.length < n; t += 864e5) if (new Date(t).getUTCDay() % 6) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
@@ -29,7 +26,7 @@ const N = bars.length;
 
 function frais(extra = {}) {
   const defs = [];
-  vm.runInContext(SRC, vm.createContext(Object.assign({ HFQExt: { etude(d) { defs.push(d); return true; }, redessiner() {} }, performance, console, HFQSessions, setTimeout }, extra)));
+  vm.runInContext(SRC, vm.createContext(Object.assign({ HFQExt: { etude(d) { defs.push(d); return true; }, redessiner() {} }, performance, console, setTimeout }, extra)));
   return defs[0];
 }
 const E = frais();
@@ -40,52 +37,52 @@ const g = (B, extra = {}) => Object.assign({ n: B.length, premiere: 0, derniere:
   cadre: { gauche: 0, droite: 1e6, haut: -1e9, bas: 1e9 }, barre: i => B[i] || null, x: i => i, y: v => v }, extra);
 const mms = (T, B, r = defaut, extra) => { const C = T.calcul(g(B, extra), r); return { f: Array.from(C.f), s: Array.from(C.s) }; };
 
-// Brute force over runs of usable bars: `debuts` are the indexes where a run restarts.
-function attendu(B, debuts, type, P) {
-  const out = new Array(B.length).fill(NaN);
-  let d = 0;
-  for (let i = 0; i < B.length; i++) {
-    if (B[i]._trou) { d = i + 1; continue; }
-    if (debuts.includes(i)) d = i;
-    const k = i - d + 1;
-    if (k < P) continue;
-    const x = B.slice(i - P + 1, i + 1).map(b => b.c);
-    if (type === 'sma') out[i] = x.reduce((a, v) => a + v, 0) / P;
-    else if (type === 'wma') out[i] = x.reduce((a, v, j) => a + v * (j + 1), 0) / (P * (P + 1) / 2);
-    else out[i] = k === P ? x.reduce((a, v) => a + v, 0) / P : out[i - 1] + 2 / (P + 1) * (B[i].c - out[i - 1]);
-  }
+// Brute force over the real closes (filler bars skipped, NaN there), mapped back to bar indexes.
+function attendu(B, type, P) {
+  const out = new Array(B.length).fill(NaN), X = [], V = [];
+  B.forEach((b, i) => {
+    if (b._trou) return;
+    X.push(b.c); const k = X.length;
+    if (k < P) { V.push(NaN); return; }
+    const x = X.slice(k - P);
+    V.push(type === 'sma' ? x.reduce((a, v) => a + v, 0) / P
+      : type === 'wma' ? x.reduce((a, v, j) => a + v * (j + 1), 0) / (P * (P + 1) / 2)
+      : k === P ? x.reduce((a, v) => a + v, 0) / P : V[k - 2] + 2 / (P + 1) * (b.c - V[k - 2]));
+    out[i] = V[k - 1];
+  });
   return out;
 }
 const proche = (A, B, msg) => {
   assert.equal(A.length, B.length, msg + ' : longueur');
   A.forEach((a, i) => assert.ok(Number.isNaN(a) ? Number.isNaN(B[i]) : Math.abs(a - B[i]) < 1e-6, msg + ' #' + i + ' ' + a + ' / ' + B[i]));
 };
-const verifie = (B, debuts, r, msg, extra) => {
+const verifie = (B, r, msg, extra) => {
   const M = mms(frais(), B, r, extra);
-  proche(M.f, attendu(B, debuts, r.type, r.rapide), msg + ' (rapide)');
-  proche(M.s, attendu(B, debuts, r.type, r.lente), msg + ' (lente)');
+  proche(M.f, attendu(B, r.type, r.rapide), msg + ' (rapide)');
+  proche(M.s, attendu(B, r.type, r.lente), msg + ' (lente)');
   return M;
 };
 
 // 1. Each type over whole sessions: one run across the session changes and the weekend.
-for (const type of ['sma', 'ema', 'wma']) verifie(bars, [], avec({ type }), type);
+for (const type of ['sma', 'ema', 'wma']) verifie(bars, avec({ type }), type);
 
-// 2. Missing data cuts both averages, which restart after it: filler bar, 20 minutes missing,
-// missing business day, previous session cut before its end, session joined late.
+// 2. Missing data, like TT's averages: no cut, no restart. Filler bars skipped (no value there,
+// the averages right after them), 20 minutes missing, missing business day, previous session cut
+// before its end, session joined late.
 {
   const k = Math.floor(N / 2) + 100;
-  const tr = bars.slice(); tr[k] = Object.assign({}, tr[k], { _trou: true, lv: [] });
-  const M = verifie(tr, [], defaut, 'barre de comblement');
-  assert.ok(Number.isNaN(M.s[k + 49]) && !Number.isNaN(M.s[k + 50]), 'lente de retour 50 barres après');
+  const tr = bars.slice(); for (let j = k; j < k + 3; j++) tr[j] = Object.assign({}, tr[j], { _trou: true, lv: [] });
+  for (const type of ['sma', 'ema', 'wma']) {
+    const M = verifie(tr, avec({ type }), 'barres de comblement ' + type);
+    assert.ok(Number.isNaN(M.s[k]) && !Number.isNaN(M.s[k - 1]) && !Number.isNaN(M.s[k + 3]), 'comblement sauté, MM juste après ' + type);
+  }
   const troue = bars.filter((b, i) => i < k || i >= k + 20);
-  verifie(troue, [k], defaut, '20 minutes manquantes');
+  verifie(troue, defaut, '20 minutes manquantes');
   const s1 = R[0].bars.length, s2 = s1 + R[1].bars.length;
-  const manque = bars.filter(b => b._date !== JOURS[1]);
-  verifie(manque, [s1], defaut, 'jour ouvré manquant');
-  const coupee = bars.filter((b, i) => i < s1 - 30 || i >= s1);
-  verifie(coupee, [s1 - 30], defaut, 'séance coupée avant sa fin');
-  const tard = bars.filter((b, i) => i < s2 || i >= s2 + 30);
-  verifie(tard, [s2], defaut, 'séance prise en retard');
+  verifie(bars.filter(b => b._date !== JOURS[1]), defaut, 'jour ouvré manquant');
+  verifie(bars.filter((b, i) => i < s1 - 30 || i >= s1), defaut, 'séance coupée avant sa fin');
+  const M = verifie(bars.filter((b, i) => i < s2 || i >= s2 + 30), defaut, 'séance prise en retard');
+  assert.ok(!Number.isNaN(M.s[s2]), 'pas de vide après le trou');
 }
 
 // 3. Bar by bar from K, the live bar first flat at its open then whole: same averages as one
@@ -99,22 +96,20 @@ for (const type of ['sma', 'ema', 'wma']) verifie(bars, [], avec({ type }), type
     B[k] = bars[k];
     T.calcul(g(B), r);
   }
-  proche(Array.from(T.calcul(g(B), r).f), attendu(bars, [], 'ema', 20), 'croissance barre par barre');
+  proche(Array.from(T.calcul(g(B), r).f), attendu(bars, 'ema', 20), 'croissance barre par barre');
   const U = frais(), sans = bars.filter(b => b._date !== JOURS[1]);
   U.calcul(g(sans), defaut);
-  proche(mms(U, bars).s, attendu(bars, [], 'sma', 50), 'historique inséré au milieu');
+  proche(mms(U, bars).s, attendu(bars, 'sma', 50), 'historique inséré au milieu');
+  // A live filler bar, then the real bar that replaces it.
+  const V = frais(), Bf = bars.slice(0, N - 1);
+  V.calcul(g(Bf), defaut);
+  Bf.push(Object.assign({}, bars[N - 1], { _trou: true, lv: [] })); V.calcul(g(Bf), defaut);
+  Bf[N - 1] = bars[N - 1];
+  proche(mms(V, Bf).s, attendu(bars, 'sma', 50), 'comblement du direct remplacé');
 }
 
-// 4. Tick chart: no time-gap test (a night bar lasts long), TT's known holes cut instead; nothing
-// until TT's answer arrives, then a fresh compute.
-{
-  const k = Math.floor(N / 2) + 100, d = bars[k]._date, h0 = bars[k - 1].m + 0.5, h1 = bars[k].m - 0.5;
-  const T = frais({ HFQLiveSeed: { ticksJour: o => Promise.resolve({ ok: true, trous: o.day === d ? [[h0, h1]] : [] }) } });
-  const G = g(bars, { tf: '500t' });
-  assert.ok(T.calcul(G, defaut).s.every(v => Number.isNaN(v)), 'rien tant que les trous de TT sont en lecture');
-  await new Promise(f => setTimeout(f, 10));
-  proche(Array.from(T.calcul(G, defaut).s), attendu(bars, [k], 'sma', 50), 'trou connu de TT');
-}
+// 4. Tick chart: same averages, nothing waits for TT's holes.
+verifie(bars, defaut, 'graphe en ticks', { tf: '500t' });
 
 // 5. Drawing over the last 400 bars: zone and both averages in the bullish and bearish colors,
 // split at the crossing (both averages meet there).
@@ -138,6 +133,12 @@ for (const type of ['sma', 'ema', 'wma']) verifie(bars, [], avec({ type }), type
   journal.length = 0;
   T.dessine(G, avec({ zone: false }));
   assert.ok(!journal.some(j => j.op === 'fill'), 'zone décochée');
+  // Filler bars on screen: the averages step over them, from the bar before to the bar after.
+  const k = N - 200, Bt = bars.map((b, i) => i >= k && i < k + 3 ? Object.assign({}, b, { _trou: true, lv: [] }) : b);
+  journal.length = 0;
+  frais().dessine(g(Bt, { ctx, premiere: N - 400, derniere: N - 1 }), defaut);
+  const segs = journal.filter(j => j.op === 'stroke').flatMap(j => j.path);
+  assert.ok(segs.some((q, j) => q[0] === 'M' && q[1] <= k - 1 && segs[j + 1] && segs[j + 1][1] >= k + 3), 'comblement enjambé');
 }
 
 // 6. Cost: one cold pass over six times the archive, then warm frames on a live tick.
