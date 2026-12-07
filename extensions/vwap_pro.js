@@ -103,6 +103,32 @@ function anglais(D){
 }
 // Textes du canevas, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 var DECAL = {};
@@ -199,6 +225,23 @@ function ouvre(ms){
   return !FERMES[an][d.toISOString().slice(0, 10)];
 }
 
+// Fin de seance en minutes depuis l'ouverture : la cloture normale `dur`, ou
+// 13:00 ET les jours de seance ecourtee du CME (type `reduit` de
+// HFQSessions.feriesUS : Labor Day, Thanksgiving...), minute 1140 sur ETH,
+// 210 sur RTH (2026-11-04 : le Labor Day fini a 12:59 ET passait pour une
+// seance incomplete et masquait septembre).
+// ponytail: 13:00 ET pour tous les jours ecourtes ; les veilles de fete qui
+// ferment a 13:15 restent dans la marge de 4 h.
+var REDUITS = {};
+function finSeance(date, dur){
+  var an = String(date).slice(0, 4);
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  return REDUITS[an][String(date).slice(0, 10)] ? Math.min(dur, dur <= 390 ? 210 : 1140) : dur;
+}
+
 // Vrai si la date est le premier jour ouvre de sa semaine ou de son mois.
 function premierOuvre(anc, date){
   var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
@@ -215,22 +258,118 @@ function manquent(a, b){
   return n;
 }
 
-// Barres d'une minute que TT sert aux bougies (vingt seances glissantes), lues
-// une fois par fichier et partagees par les six instances. Un graphe en ticks
-// ne remonte qu'a deux semaines environ : elles completent la seance, la
-// fenetre, la semaine ou le mois de sa premiere barre.
+// Barres d'une minute que TT sert aux bougies (vingt-quatre seances
+// glissantes), lues une fois par fichier et partagees par les six instances,
+// completees pour les jours que le fichier ne tient plus par l'archive minute
+// par jour que le hub sert en gzip (_hist/profile_<ROOT>_<date>.json.gz, depuis
+// fin aout 2026) : `depuis` est le premier jour dont la periode a besoin
+// (2026-11-04 : le mois precedent n'est jamais entier dans le fichier). Un
+// graphe en ticks ne remonte qu'a deux semaines environ : elles completent la
+// seance, la fenetre, la semaine ou le mois de sa premiere barre.
 var MINUTES = {};
-function minutes(g){
+function racine(sym){ return String(sym || '').toUpperCase().replace(/[FGHJKMNQUVXZ]\d{1,2}$/, ''); }
+function iso(ms){ return new Date(ms).toISOString().slice(0, 10); }
+// Minute depuis 18:00 ET d'un horodatage unix en secondes, heure d'ete comprise.
+var FMT = null;
+function minuteET(t){
+  if(!FMT) FMT = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', hour12:false, hour:'2-digit', minute:'2-digit'});
+  var h = 0, mi = 0;
+  FMT.formatToParts(new Date(t * 1000)).forEach(function(x){ if(x.type === 'hour') h = +x.value % 24; else if(x.type === 'minute') mi = +x.value; });
+  return (h >= 18 ? h - 18 : h + 6) * 60 + mi;
+}
+// Date de seance (AAAA-MM-JJ) d'un horodatage unix en secondes : la seance
+// ouverte a 18:00 ET porte la date du lendemain.
+var FMTJ = null;
+function dateSeanceET(t){
+  if(!FMTJ) FMTJ = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit'});
+  var y = '', mo = '', d = '';
+  FMTJ.formatToParts(new Date((t + 6 * 3600) * 1000)).forEach(function(x){ if(x.type === 'year') y = x.value; else if(x.type === 'month') mo = x.value; else if(x.type === 'day') d = x.value; });
+  return y + '-' + mo + '-' + d;
+}
+// Fichier de l'archive, lu une fois et partage par les instances : {pret, j, puis}, j le
+// JSON ou null s'il manque, puis les suites a appeler a l'arrivee. Chaque
+// fichier est un jour calendaire UTC (00:00Z a 24:00Z), pas une seance
+// (2026-11-04) : la seance d'une date commence la veille a 18:00 ET, dans le
+// fichier de la veille, et le fichier d'une date finit par les premieres
+// heures de la seance suivante.
+var FICHIERS = {};
+function fichier(sym, date){
+  var k = racine(sym) + '|' + date, F = FICHIERS[k];
+  if(F) return F;
+  F = FICHIERS[k] = {pret:false, j:null, puis:[]};
+  var fini = function(){ F.pret = true; var L = F.puis; F.puis = []; for(var i = 0; i < L.length; i++) L[i](); };
+  try{
+    fetch('/_hist/profile_' + racine(sym) + '_' + date + '.json.gz', {cache:'no-cache'})
+      .then(function(rep){ if(!rep.ok) throw new Error('absent'); return rep.arrayBuffer(); })
+      .then(function(buf){ return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).json(); })
+      .then(function(j){ F.j = j; fini(); }, fini);
+  }catch(_){ fini(); }
+  return F;
+}
+// Barres de la seance `date` parmi celles des fichiers J, par date de seance,
+// au format des seances du fichier minute ({date, bars:[{m, o, h, l, c, v,
+// lv}]}) ; null si un fichier manque ou est incomplet.
+function convertir(J, date){
+  var bars = [];
+  for(var n = 0; n < J.length; n++){
+    var j = J[n];
+    if(!j || !Array.isArray(j.bars) || j.complete === false) return null;
+    for(var i = 0; i < j.bars.length; i++){
+      var b = j.bars[i], L, lv, q;
+      if(dateSeanceET(+b.t) !== date) continue;
+      L = b.ladder || []; lv = [];
+      for(q = 0; q < L.length; q++) lv.push([+L[q][0], +L[q][1] || 0, +L[q][2] || 0]);
+      bars.push({m:minuteET(+b.t), o:+b.o, h:+b.h, l:+b.l, c:+b.c, v:+b.v || 0, lv:lv});
+    }
+  }
+  return bars.length ? {date:date, bars:bars} : null;
+}
+// Seance d'une date assemblee depuis les fichiers de la veille et du jour.
+function jourHist(M, sym, date){
+  var J = M.H[date] = {pret:false, s:null};
+  var A = fichier(sym, iso(Date.parse(date) - 864e5)), B = fichier(sym, date);
+  var fini = function(){ if(!A.pret || !B.pret) return; J.s = convertir([A.j, B.j], date); J.pret = true; };
+  if(A.pret && B.pret){ fini(); return; }
+  var puis = function(){ if(J.pret) return; fini(); if(J.pret){ M.gen++; M.tout = null; redessiner(); } };
+  if(!A.pret) A.puis.push(puis);
+  if(!B.pret) B.puis.push(puis);
+}
+// Premier jour calendaire de la semaine ISO ou du mois d'une date.
+function premierJour(anc, date){
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  if(!m) return date;
+  var t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  return iso(anc === 'sem' ? t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5 : Date.UTC(+m[1], +m[2] - 1, 1));
+}
+function minutes(g, depuis){
   var f;
   try{ f = HFQSymGuard.histFile(g.seance === 'rth' ? '_footprint' : '_footprint_eth', g.sym); }catch(_){ return null; }
-  if(!MINUTES[f]){
-    var M = MINUTES[f] = {pret:false, S:[]}, fini = function(){ M.pret = true; redessiner(); };
+  var M = MINUTES[f];
+  if(!M){
+    M = MINUTES[f] = {pret:false, lu:false, S:[], H:{}, gen:0, tout:null, sessions:function(){ return tout(this); }};
+    var fini = function(){ M.lu = true; M.gen++; M.tout = null; redessiner(); };
     try{
       fetch(f, {cache:'no-cache'}).then(function(rep){ return rep.json(); })
         .then(function(j){ if(j && Array.isArray(j.sessions)) M.S = j.sessions; fini(); }, fini);
-    }catch(_){ M.pret = true; }
+    }catch(_){ M.lu = true; }
   }
-  return MINUTES[f];
+  // Les jours ouvres de `depuis` au premier du fichier, dans l'archive par jour.
+  if(M.lu && depuis){
+    var premier = M.S.length ? String(M.S[0].date || '').slice(0, 10) : aujourdhui(), t = Date.parse(depuis);
+    for(var d = t; isFinite(t) && iso(d) < premier && d < t + 45 * 864e5; d += 864e5) if(ouvre(d) && !M.H[iso(d)]) jourHist(M, g.sym, iso(d));
+  }
+  var pret = M.lu;
+  for(var k in M.H) if(!M.H[k].pret) pret = false;
+  M.pret = pret;
+  return M;
+}
+// Seances du fichier, precedees des jours de l'archive lus, par date.
+function tout(M){
+  if(M.tout) return M.tout;
+  var L = [], k;
+  for(k in M.H) if(M.H[k].s) L.push(M.H[k].s);
+  L.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  return M.tout = L.concat(M.S);
 }
 
 // Ajoute a A les sommes d'une barre du fichier minute, comme calcul le fait d'une barre du graphe.
@@ -253,18 +392,18 @@ function sommes(A, b, src){
 // tronquee, plus d'un jour ouvre sans seance (le fichier n'a pas de barres de
 // comblement), derniere barre plus d'une heure avant la premiere du graphe.
 // null s'il n'y a rien a completer, ou rien pour le faire : un graphe en
-// minutes est tire de ce fichier, le footprint n'a pas de date ; calcul y
-// masque la periode.
+// minutes est tire de ce fichier, une barre sans date n'a pas de periode ;
+// calcul y masque la periode.
 function amorce(C, g, r, b0, sig){
-  if(!b0 || !b0._date || typeof g.tf === 'number') return null;
-  var anc = r.anc, date0 = String(b0._date).slice(0, 10), m0 = +b0.m, dur = DUREE[g.seance] || DUREE.eth, cal = anc === 'sem' || anc === 'mois';
+  if(!b0 || !dateDe(b0) || typeof g.tf === 'number') return null;
+  var anc = r.anc, date0 = dateDe(b0), m0 = +b0.m, dur = DUREE[g.seance] || DUREE.eth, cal = anc === 'sem' || anc === 'mois';
   var F = SEANCES[anc] ? fenetreM(bornesET(anc, date0, r), OUVERTURE[g.seance] != null ? OUVERTURE[g.seance] : 1080) : null;
   if((F && !dansF(F, m0)) || ecart(anc, F, date0, m0, dur) < DEBUT_MAX) return null;
-  var M = minutes(g), k = sig + '|' + (M ? M.pret : '-');
+  var M = minutes(g, cal ? premierJour(anc, date0) : date0), k = sig + '|' + (M ? M.pret + ':' + M.gen : '-');
   if(C.amo && C.amo.k === k) return C.amo.A;
   // La seance de la premiere barre ne vient du fichier que si le graphe ne la prend pas dans l'heure.
   var A = {cle:cal ? periode(anc, date0) : 'j0', ok:false, V:0, PV:0, PV2:0}, besoin = ecart(anc, F, '', m0, dur) >= DEBUT_MAX;
-  var S = M && M.pret ? M.S : [], debut = !cal, ok = true, vu = false, prec = null;
+  var S = M && M.pret ? M.sessions() : [], debut = !cal, ok = true, vu = false, prec = null;
   for(var i = 0; i < S.length; i++){
     var d = String(S[i].date || '').slice(0, 10), B = S[i].bars || [];
     if(!B.length || d > date0 || (!cal && d !== date0)) continue;
@@ -281,7 +420,7 @@ function amorce(C, g, r, b0, sig){
       sommes(A, B[j], r.src);
     }
     // Chaque seance entamee dans l'heure ; une veille jusqu'a sa fin, le jour meme jusqu'a l'heure qui precede la premiere barre du graphe.
-    if(d < date0 || besoin) ok = ok && e0 !== null && ecart(anc, F, '', e0, dur) < DEBUT_MAX && (d < date0 ? e1 >= dur - FIN_MAX : e1 + 1 >= m0 - DEBUT_MAX);
+    if(d < date0 || besoin) ok = ok && e0 !== null && ecart(anc, F, '', e0, dur) < DEBUT_MAX && (d < date0 ? e1 >= finSeance(d, dur) - FIN_MAX : e1 + 1 >= m0 - DEBUT_MAX);
     prec = d;
   }
   A.ok = debut && ok && prec !== null && (prec === date0 || (!besoin && !manquent(prec, date0)));
@@ -290,8 +429,12 @@ function amorce(C, g, r, b0, sig){
 }
 
 function aujourdhui(){ return new Date().toISOString().slice(0, 10); }
+// Date de seance AAAA-MM-JJ d'une barre : `_date` des bougies, sinon `_sd`,
+// que le footprint pose sur ses barres (2026-11-03 : sans elle, l'hebdo et le
+// mensuel y repartaient a chaque seance et les fenetres se lisaient a la date du jour).
+function dateDe(b){ return b ? String(b._date || b._sd || '').slice(0, 10) : ''; }
 // Cle d'une barre, pour reconnaitre la derniere lue a son index.
-function cleBarre(b){ return b ? (b._date || '') + ':' + b.m : ''; }
+function cleBarre(b){ return b ? dateDe(b) + ':' + b.m : ''; }
 function maintenant(){ return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
 function redessiner(){
   try{ if(typeof setTimeout !== 'undefined' && HFQExt.redessiner) setTimeout(function(){ HFQExt.redessiner(); }, 0); }catch(_){}
@@ -328,9 +471,9 @@ function calcul(C, g, r, fin){
     if(fin && !(i & 255) && i > depuis && maintenant() > fin) break;
     var b = g.barre(i);
     if(!b){ C.cle[i] = null; C.vwap[i] = NaN; C.sd[i] = NaN; C.sessAt[i] = sess; C.V[i] = 0; C.ok[i] = 0; continue; }
-    if(prev && (b._date != null ? String(b._date) !== String(prev._date) : +b.m < +prev.m)) sess++;
+    var date = dateDe(b), cle, F = null;
+    if(prev && (date ? date !== dateDe(prev) : +b.m < +prev.m)) sess++;
     C.sessAt[i] = sess;
-    var date = b._date ? String(b._date).slice(0, 10) : '', cle, F = null;
     if(r.anc === 'jour') cle = 'j' + sess;
     else if(r.anc === 'sem' || r.anc === 'mois') cle = date ? periode(r.anc, date) : 'j' + sess;
     else {
@@ -359,7 +502,7 @@ function calcul(C, g, r, fin){
     // ponytail: seule la premiere periode du graphe se complete par le fichier minute ; plus loin, une seance entamee en retard (jour partiel d'un graphe en ticks) est masquee, et un trou au milieu d'une seance sans barre de comblement passe inapercu.
     var ok = !!cle && !b._trou;
     if(ok && !suite) ok = ecart(r.anc, F, date, +b.m, dur) < DEBUT_MAX || (A0 === A && A.ok);
-    else if(ok) ok = C.ok[i - 1] === 1 && (C.sessAt[i - 1] === sess || (+prev.m >= dur - FIN_MAX && +b.m < DEBUT_MAX && !manquent(String(prev._date).slice(0, 10), date)));
+    else if(ok) ok = C.ok[i - 1] === 1 && (C.sessAt[i - 1] === sess || (+prev.m >= finSeance(dateDe(prev), dur) - FIN_MAX && +b.m < DEBUT_MAX && !manquent(dateDe(prev), date)));
     C.ok[i] = ok ? 1 : 0;
     if(ok && C.V[i] > 0){
       var vw = C.PV[i] / C.V[i];
@@ -433,12 +576,12 @@ function instance(lettre, d){
   var def = {
     id:'vwap-pro-' + lettre.toLowerCase(),
     nom:'VWAP Pro · ' + lettre,
-    famille:'VWAP',
+    famille:'Prix',
     desc:DESC.fr + lettre + DESC_FIN.fr,
     graphes:['bougies','footprint'],
     reglages:reglages(d),
     calcul:function(g, r){ return calcul(C, g, r); },
-    outils:{versET:versET, bornesET:bornesET, semaine:semaine},
+    outils:{versET:versET, bornesET:bornesET, semaine:semaine, finSeance:finSeance},
     dessine:function(g, r){
       // Rien n'est dessine tant que le calcul a froid n'a pas rattrape le graphe.
       calcul(C, g, r, maintenant() + BUDGET_MS);
@@ -458,22 +601,31 @@ function instance(lettre, d){
       paliers.sort(function(a, b){ return a.mult - b.mult; });
       var th = THEMES[r.theme], colV = th ? th.vwap : r.vwapC;
       var couleur = function(k){ return th ? th.sd[k - 1] : r['c' + k]; };
-      var P0 = [], Hs = [], Bs = [], dernier = -1;
-      for(j = 0; j < paliers.length; j++){ Hs.push([]); Bs.push([]); }
-      for(i = deb; i <= fin; i++){
-        var vw = C.vwap[i];
-        if(!trace(i)){
-          P0.push(null);
-          for(j = 0; j < paliers.length; j++){ Hs[j].push(null); Bs[j].push(null); }
-          continue;
+      // ponytail: polylignes rebaties seulement si le calcul, les bornes, la projection, la derniere barre ou les paliers ont change
+      // (0,7 ms par image et par instance sinon, mesure le 2026-11-05) ; remplir et g.trait ne font que lire les tableaux.
+      // Sonde de la projection verticale sur un prix fini : le VWAP de la derniere barre peut etre NaN (trou de donnees),
+      // et g.y(NaN) figerait la cle au zoom vertical (vu le 2026-11-05).
+      var bf = g.barre(fin), pr = isFinite(C.vwap[fin]) ? C.vwap[fin] : bf && isFinite(+bf.c) ? +bf.c : 0;
+      var vue = C.vue, cle = [C.sig, C.id0, C.der, C.amo ? C.amo.k : '', n, deb, fin, pas, g.x(deb), g.x(fin), g.y(pr), g.y(pr + 1), C.vwap[fin], C.sd[fin], r.theme, seule, paliers.map(function(p){ return p.k + ':' + p.mult; }).join()].join('|');
+      if(!vue || vue.cle !== cle){
+        vue = C.vue = {cle:cle, P0:[], Hs:[], Bs:[], dernier:-1};
+        for(j = 0; j < paliers.length; j++){ vue.Hs.push([]); vue.Bs.push([]); }
+        for(i = deb; i <= fin; i++){
+          var vw = C.vwap[i];
+          if(!trace(i)){
+            vue.P0.push(null);
+            for(j = 0; j < paliers.length; j++){ vue.Hs[j].push(null); vue.Bs[j].push(null); }
+            continue;
+          }
+          // Les deux bouts de chaque troncon et de chaque periode restent, et la derniere barre.
+          if(i % pas && i < fin && trace(i - 1) && trace(i + 1) && C.cle[i - 1] === C.cle[i] && C.cle[i + 1] === C.cle[i]) continue;
+          var x = g.x(i), sd = C.sd[i];
+          vue.P0.push([x, g.y(vw)]);
+          for(j = 0; j < paliers.length; j++){ var e = paliers[j].mult * sd; vue.Hs[j].push([x, g.y(vw + e)]); vue.Bs[j].push([x, g.y(vw - e)]); }
+          vue.dernier = i;
         }
-        // Les deux bouts de chaque troncon et de chaque periode restent, et la derniere barre.
-        if(i % pas && i < fin && trace(i - 1) && trace(i + 1) && C.cle[i - 1] === C.cle[i] && C.cle[i + 1] === C.cle[i]) continue;
-        var x = g.x(i), sd = C.sd[i];
-        P0.push([x, g.y(vw)]);
-        for(j = 0; j < paliers.length; j++){ var e = paliers[j].mult * sd; Hs[j].push([x, g.y(vw + e)]); Bs[j].push([x, g.y(vw - e)]); }
-        dernier = i;
       }
+      var P0 = vue.P0, Hs = vue.Hs, Bs = vue.Bs, dernier = vue.dernier;
       for(j = 0; j < paliers.length; j++){
         var op = +r['f' + paliers[j].k], col = couleur(paliers[j].k);
         remplir(g, j ? Hs[j - 1] : P0, Hs[j], col, op);
@@ -487,11 +639,11 @@ function instance(lettre, d){
       if(r.vwapOn) g.trait(P0, {couleur:colV, epaisseur:+r.vwapE || 1.5, pointille:POINTILLE[r.vwapT] || null});
       if(r.etiq !== 'off' && dernier >= 0){
         var v0 = C.vwap[dernier], s0 = C.sd[dernier];
-        if(r.vwapOn) g.etiquette(v0, {couleur:colV, texte:tr(NOMS[r.anc] || 'VWAP'), sansTrait:true});
+        if(r.vwapOn) etiqAxe(g, v0, {couleur:colV, texte:tr(NOMS[r.anc] || 'VWAP'), sansTrait:true});
         if(r.etiq === 'tous') for(j = 0; j < paliers.length; j++){
           var e2 = paliers[j].mult * s0, c2 = couleur(paliers[j].k), txt = paliers[j].mult + 'σ';
-          g.etiquette(v0 + e2, {couleur:c2, texte:'+' + txt, sansTrait:true});
-          g.etiquette(v0 - e2, {couleur:c2, texte:'−' + txt, sansTrait:true});
+          etiqAxe(g, v0 + e2, {couleur:c2, texte:'+' + txt, sansTrait:true});
+          etiqAxe(g, v0 - e2, {couleur:c2, texte:'−' + txt, sansTrait:true});
         }
       }
     }

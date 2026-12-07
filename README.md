@@ -21,6 +21,8 @@
 | Bougies hors bande VWAP | `extensions/bougies_vwap.js` | Cache les bougies qui touchent la bande entre deux écarts-types de la VWAP journalière ou RTH ; notification à chaque clôture au-delà d'un écart choisi, VWAP comprise | [`docs/bougies_vwap.md`](docs/bougies_vwap.md) |
 | Ligne à distance du prix | `extensions/ligne_distance.js` | Un trait horizontal à une distance choisie du dernier prix, en ticks ou en points, au-dessus, en dessous ou les deux, du bord droit jusqu'à la bougie visible la plus récente qui le touche, mèche comprise | [`docs/ligne_distance.md`](docs/ligne_distance.md) |
 | Niveaux de single prints | `extensions/single_prints_niveaux.js` | Niveaux 0, 25, 50, 75 et 100 % des zones de single prints des séances closes, depuis le bord d'entrée ; chaque trait s'arrête à la première mèche qui le touche, ou au premier profil qui le recroise sur le Market Profile | [`docs/single_prints_niveaux.md`](docs/single_prints_niveaux.md) |
+| Boîtes de sessions | `extensions/boites_sessions.js` | Chaque session du monde de TT (Tokyo, Londres, New York, clôture) dans une boîte de son haut à son bas, à sa couleur ; en option nom, ouverture et clôture, amplitude en ticks et VWAP de session | [`docs/boites_sessions.md`](docs/boites_sessions.md) |
+| Ouverture et clôture du jour | `extensions/ouverture_cloture.js` | Ouverture de la séance du jour et clôture de la séance précédente (celle du jour une fois close), ETH ou RTH, jusqu'au bord droit | [`docs/ouverture_cloture.md`](docs/ouverture_cloture.md) |
 
 ## Installer
 
@@ -47,6 +49,8 @@ node tests/composites_test.mjs
 node tests/bougies_vwap_test.mjs
 node tests/ligne_distance_test.mjs
 node tests/single_prints_niveaux_test.mjs
+node tests/boites_sessions_test.mjs
+node tests/ouverture_cloture_test.mjs
 node tests/niveaux_sessions_test.mjs   # charge aussi les sessions du monde de Turning Trade (TT_PAYLOAD)
 node tests/i18n_test.mjs   # anglais de toutes les études, comparé au dictionnaire de Turning Trade (TT_PAYLOAD)
 ```
@@ -82,6 +86,8 @@ Third-party studies for [Turning Trade](https://turningtrade.com), the futures t
 | Candles Outside VWAP Band | `extensions/bougies_vwap.js` | Hides the candles that touch the band between two standard deviations of the daily or RTH VWAP; a notification on every close beyond a chosen deviation, the VWAP included | [`docs/bougies_vwap.md`](docs/bougies_vwap.md) |
 | Price Offset Line | `extensions/ligne_distance.js` | A horizontal line at a chosen distance from the last price, in ticks or points, above, below or both, from the right edge to the most recent visible candle that touches it, wick included | [`docs/ligne_distance.md`](docs/ligne_distance.md) |
 | Single Print Levels | `extensions/single_prints_niveaux.js` | 0, 25, 50, 75 and 100% levels of the single print zones of closed sessions, from the entry edge; each line stops at the first wick that touches it, or at the first profile that crosses it on the Market Profile | [`docs/single_prints_niveaux.md`](docs/single_prints_niveaux.md) |
+| Session Boxes | `extensions/boites_sessions.js` | Each of TT's world sessions (Tokyo, London, New York, close) in a box from its high to its low, in its colour; optional name, open and close, range in ticks and session VWAP | [`docs/boites_sessions.md`](docs/boites_sessions.md) |
+| Daily Open/Close | `extensions/ouverture_cloture.js` | Open of the day's session and close of the previous one (the day's own once closed), ETH or RTH, to the right edge | [`docs/ouverture_cloture.md`](docs/ouverture_cloture.md) |
 
 The getting-started guides are in French first, then in English.
 
@@ -110,6 +116,8 @@ node tests/composites_test.mjs
 node tests/bougies_vwap_test.mjs
 node tests/ligne_distance_test.mjs
 node tests/single_prints_niveaux_test.mjs
+node tests/boites_sessions_test.mjs
+node tests/ouverture_cloture_test.mjs
 node tests/niveaux_sessions_test.mjs   # also loads Turning Trade's world sessions (TT_PAYLOAD)
 node tests/i18n_test.mjs   # English of every study, checked against Turning Trade's dictionary (TT_PAYLOAD)
 ```

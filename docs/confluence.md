@@ -58,6 +58,7 @@ Ce que ça change pour la décision : une zone à score élevé est un endroit o
 | Veille sur RTH seul | Sur un graphe ETH, la veille se limite à 09h30 → fin de séance | oui |
 | Niveaux isolés en trait fin | Montrer aussi les niveaux sans voisin | oui |
 | Badges de score | Les badges au bord droit | oui |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : une par zone notée, score et niveaux | décochée |
 | Taille du texte | Texte des badges et des noms | 10 |
 | Opacité de base | Opacité d'une zone au score mini | 0,08 |
 | Couleur score 2, 3, 4 et plus | Teinte des bandes et des badges par score | gris, bleu, rouge |
@@ -132,6 +133,7 @@ What it changes for a decision: a high-score zone is a place to expect a reactio
 | Previous session on RTH only | On an ETH chart, the previous session is limited to 09:30 → close | on |
 | Isolated levels as thin lines | Also show levels without a neighbour | on |
 | Score badges | Badges at the right edge | on |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: one per scored zone, score and levels | unchecked |
 | Text size | Badge and name text size | 10 |
 | Base opacity | Opacity of a zone at the minimum score | 0.08 |
 | Score 2, 3, 4+ color | Tint of bands and badges by score | grey, blue, red |

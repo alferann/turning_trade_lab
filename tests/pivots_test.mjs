@@ -23,13 +23,14 @@ vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defs.push(d); retur
 assert.equal(defs.length, 1);
 const E = defs[0];
 assert.equal(E.id, 'pivots', 'id stable');
+assert.equal(E.nom, 'Points pivots Pro', 'named apart from TT 1.0 built-in study');
 const defaut = Object.fromEntries(E.reglages.map(x => [x.k, x.defaut]));
 const avec = o => Object.assign({}, defaut, o);
 
-const rec = [];
+const rec = [], tags = [];
 const g = (B = bars, seance = 'eth', premiere = B.length - 300) => ({ n: B.length, premiere, derniere: B.length - 1, tick: 0.25, seance, sym: 'ES', tf: 1, echelle: 1,
   cadre: { gauche: 0, droite: 1e6, haut: 0, bas: 500 }, barre: i => B[i] || null, x: i => i, y: v => v,
-  trait(p, o) { rec.push({ k: 'trait', p, o }); }, texte(x, y, s, o) { rec.push({ k: 'texte', x, y, s, o }); }, ligne() {}, zone() {}, etiquette() {} });
+  trait(p, o) { rec.push({ k: 'trait', p, o }); }, texte(x, y, s, o) { rec.push({ k: 'texte', x, y, s, o }); }, ligne() {}, zone() {}, etiquette(p, o) { tags.push({ p, o }); } });
 
 const proche = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ' : ' + a + ' vs ' + b);
 const hlc = bs => ({ H: Math.max(...bs.map(b => b.h)), L: Math.min(...bs.map(b => b.l)), C: bs[bs.length - 1].c, O: bs[0].o });
@@ -41,8 +42,9 @@ const completeRth = bs => bs.length > 0 && bs[0].m <= 930 + 60 && bs[bs.length -
 // No weekday strictly between two session dates: the previous session is the previous weekday.
 const contigus = (a, b) => { for (let d = new Date(a + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1) < new Date(b + 'T00:00:00Z');) if (d.getUTCDay() % 6) return false; return true; };
 const veille = k => k > 0 && complete(db.sessions[k - 1].bars) && contigus(db.sessions[k - 1].date, db.sessions[k].date);
-// Last archive session whose previous one is the previous weekday and covers its session (and its RTH window): the reference day below.
-const K = db.sessions.findLastIndex((s, k) => veille(k) && completeRth(rthDe(db.sessions[k - 1])));
+// Last archive session of at least 300 bars (the drawing cases frame its last 300 bars and expect one day) whose
+// previous one is the previous weekday and covers its session (and its RTH window): the reference day below.
+const K = db.sessions.findLastIndex((s, k) => s.bars.length >= 300 && veille(k) && completeRth(rthDe(db.sessions[k - 1])));
 assert.ok(K > 0, 'une séance de l\'archive avec une veille complète');
 const finK = db.sessions.slice(0, K + 1).reduce((n, s) => n + s.bars.length, 0);
 const barsK = bars.slice(0, finK);
@@ -142,6 +144,16 @@ const de = (B, f) => hlc(B.filter(f));
   assert.equal(T.filter(t => t.o.epaisseur === 1.5).length, 1, 'PP plus épais');
   assert.deepEqual(rec.filter(x => x.k === 'texte').map(x => x.s).sort(), ['PP', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3']);
 
+  // Settings shared with TT 1.0's points-pivots.js: level count, thickness, tick rounding, gutter tags.
+  assert.ok(T.every(t => t.p[0][1] % 0.25 === 0), 'niveaux au pas de l\'instrument');
+  assert.deepEqual(tags.map(t => t.o.texte).sort(), ['PP', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3'], 'gouttière : période en cours');
+  assert.deepEqual(tags.map(t => t.p).sort(), T.map(t => t.p[0][1]).sort(), 'gouttière : mêmes prix que les traits');
+  rec.length = 0; tags.length = 0; E.dessine(g(barsK), avec({ niveaux: '1', etiquettes: false }));
+  assert.deepEqual(rec.filter(x => x.k === 'texte').map(x => x.s).sort(), ['PP', 'R1', 'S1'], 'R1 et S1 seuls');
+  assert.equal(tags.length, 0, 'sans étiquettes de gouttière');
+  rec.length = 0; E.dessine(g(barsK), avec({ epais: 2 }));
+  assert.deepEqual([...new Set(rec.filter(x => x.k === 'trait').map(t => t.o.epaisseur))].sort(), [2, 3], 'épaisseur, PP 1,5 fois');
+
   rec.length = 0; E.dessine(g(barsK), avec({ etiq: false }));
   assert.equal(rec.filter(x => x.k === 'texte').length, 0, 'sans étiquettes');
   rec.length = 0; E.dessine(g(barsK), avec({ jour: false }));
@@ -167,7 +179,7 @@ const de = (B, f) => hlc(B.filter(f));
   assert.ok(rec.filter(x => x.o.couleur !== '#000002').every(x => x.o.opacite === 1), 'autres périodes opaques');
 
   // Settings panel: one sub-section per period, opened by a checkbox, then its colour and opacity.
-  assert.deepEqual(Array.from(E.reglages.filter(x => x.type === 'check'), x => x.k), ['rth', 'etiq', 'jour', 'sem', 'mois']);
+  assert.deepEqual(Array.from(E.reglages.filter(x => x.type === 'check'), x => x.k), ['rth', 'etiquettes', 'etiq', 'jour', 'sem', 'mois']);
   assert.deepEqual(['jour', 'sem', 'mois'].map(k => E.reglages[E.reglages.findIndex(x => x.k === k) + 1].k), ['jourC', 'semC', 'moisC']);
   assert.deepEqual(['jour', 'sem', 'mois'].map(k => E.reglages[E.reglages.findIndex(x => x.k === k) + 2].k), ['jourO', 'semO', 'moisO']);
 }
@@ -280,3 +292,84 @@ const de = (B, f) => hlc(B.filter(f));
   const MG = E.calcul(Object.assign(g(synth(P)), { sym: 'GF' }), defaut).mois;
   assert.ok(MG[1].niv === null && MG[2].cle === '2026-05' && MG[2].niv, 'mars partiel : rien en avril ; avril sans le Vendredi saint complet : pivots de mai');
 }
+
+// 6c. A reduced session (Labor Day, Thanksgiving: the CME closes at 13:00 ET, last bar at minute 1139) is complete,
+//     read in TT's calendar (feriesUS type `reduit`): its week gives pivots. The same last bar on an ordinary day masks.
+{
+  assert.deepEqual([E.outils.finSeance('2026-09-07', 1380), E.outils.finSeance('2026-09-08', 1380), E.outils.finSeance('2026-11-26', 390)], [1140, 1380, 210], 'fin de séance écourtée');
+  const court = (B, date) => B.map(b => b._date === date && b.m === 1379 ? Object.assign({}, b, { m: 1139 }) : b);
+  const B = synth(jours('2026-09-01', '2026-09-14')), w38 = E.outils.semaine('2026-09-14');
+  assert.ok(E.calcul(Object.assign(g(court(B, '2026-09-07'), 'eth', 0), { sym: 'LD1' }), defaut).sem.find(w => w.cle === w38).niv, 'Labor Day fini à 12:59 ET : semaine 37 complète, pivots de la 38');
+  assert.equal(E.calcul(Object.assign(g(court(B, '2026-09-08'), 'eth', 0), { sym: 'LD2' }), defaut).sem.find(w => w.cle === w38).niv, null, 'jour ordinaire fini à 12:59 ET : semaine masquée');
+}
+
+// 7. Completion from the files: a tick chart holding only its last sessions gets the previous day, week
+//    and month from the candles' minute file, then from the hub's per-day gzip archive for older days;
+//    masked while a file is in flight, and when a day is missing or incomplete there.
+{
+  const zlib = await import('node:zlib');
+  const FICHIERS = {}, HISTS = {}, attente = [], appels = [];
+  // The gzip archive goes through web streams: give the pending reads a few turns of the loop.
+  const servir = async () => { while (attente.length) attente.shift()(); for (let k = 0; k < 10; k++) await new Promise(r => setTimeout(r, 2)); };
+  const defs2 = [];
+  vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defs2.push(d); return true; }, redessiner() {} }, console, HFQSessions, Blob, Response, DecompressionStream, setTimeout,
+    HFQSymGuard: { histFile: (t, s) => t + '_' + s + '.json' },
+    fetch(f) { appels.push(f); return new Promise(ok => attente.push(() => ok(f.endsWith('.json.gz')
+      ? (f in HISTS ? { ok: true, arrayBuffer: async () => zlib.gzipSync(Buffer.from(JSON.stringify(HISTS[f]))) } : { ok: false })
+      : { ok: true, json: () => FICHIERS[f] }))); } }));
+  const F = defs2[0];
+  // One-minute sessions as the files hold them.
+  const fichier = dates => ({ sessions: minutes(dates).reduce((S, b) => { (S.at(-1) && S.at(-1).date === b._date ? S.at(-1) : (S.push({ date: b._date, bars: [] }), S.at(-1))).bars.push(b); return S; }, []) });
+  // The hub's archive is cut by UTC calendar day, not by session: the eve's 18:00 ET opening lands in the eve's file and
+  // a day's file ends with the first hours of the next session. One file per UTC day the sessions touch (EDT until
+  // 2026-11-01, EST after), `incomplets` the days flagged complete:false.
+  const t18 = date => { const [y, mo, d] = date.split('-').map(Number); return Date.UTC(y, mo - 1, d - 1, date < '2026-11-01' ? 22 : 23, 0) / 1000; };
+  const archives = (sessions, incomplets = []) => { const F = {}; for (const s of sessions) for (const b of s.bars) { const t = t18(s.date) + 60 * b.m, day = new Date(t * 1000).toISOString().slice(0, 10); (F[day] ??= { day, complete: !incomplets.includes(day), bars: [] }).bars.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: 0, ladder: (b.lv || []).map(l => [l[0], l[1], l[2], 0]) }); } return F; };
+  const enHists = (sym, F) => Object.fromEntries(Object.entries(F).map(([d, f]) => ['/_hist/profile_' + sym + '_' + d + '.json.gz', f]));
+  assert.deepEqual([...F.outils.joursDe('mois', '2026-11-04')].slice(0, 2), ['2026-11-02', '2026-11-03'], 'jours ouvrés du mois');
+  assert.equal(F.outils.joursAvant('mois', '2026-11-04').at(-1), '2026-10-30', 'le mois d\'avant finit le 30 octobre');
+  assert.deepEqual([...F.outils.joursAvant('sem', '2026-11-04')], ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30'], 'la semaine d\'avant');
+  assert.deepEqual([...F.outils.joursAvant('jour', '2026-11-02')], ['2026-10-30'], 'la veille ouvrée d\'un lundi');
+  assert.equal(F.outils.minuteET(Date.UTC(2026, 8, 30, 22, 0) / 1000), 0, '18:00 EDT : minute 0');
+  assert.equal(F.outils.minuteET(Date.UTC(2026, 10, 3, 23, 0) / 1000), 0, '18:00 EST : minute 0');
+  assert.equal(F.outils.minuteET(Date.UTC(2026, 9, 1, 20, 59) / 1000), 1379, '16:59 EDT : minute 1379');
+
+  const octobre = fichier(jours('2026-10-01', '2026-10-30')), nov = synth(jours('2026-11-02', '2026-11-04'));
+  // The minute file starts on 2 October, the archive holds 1 October.
+  FICHIERS['_footprint_eth_T9.json'] = { sessions: octobre.sessions.slice(1) };
+  // The eve's file (30 September) opens the session of 1 October; the 1 October file ends with the evening of the 2nd.
+  const F9 = enHists('T9', archives(octobre.sessions.slice(0, 2)));
+  assert.ok(F9['/_hist/profile_T9_2026-09-30.json.gz'] && F9['/_hist/profile_T9_2026-10-01.json.gz'].bars.at(-1).t > t18('2026-10-02'), 'fixture : jours calendaires UTC');
+  Object.assign(HISTS, F9);
+  const G = Object.assign(g(nov), { sym: 'T9', tf: '1000t' });
+  let P = F.calcul(G, defaut);
+  assert.deepEqual([P.mois[0].niv, P.sem[0].niv, P.jour[0].niv], [null, null, null], 'fichiers pas encore lus : masqué');
+  // The archive is asked only once the minute file is read: one round per file, as the chart redraws in TT.
+  const lire = async (X, G, r) => { for (let k = 0; k < 3; k++) { X.calcul(G, r); await servir(); } return X.calcul(G, r); };
+  P = await lire(F, G, defaut);
+  const barsDe = f => octobre.sessions.filter(f).flatMap(s => s.bars);
+  const oct = hlc(barsDe(() => true)), s44 = hlc(barsDe(s => s.date >= '2026-10-26')), v = hlc(barsDe(s => s.date === '2026-10-30'));
+  proche(prix(P.mois[0].niv).PP, (oct.H + oct.L + oct.C) / 3, 'mPP de novembre sur octobre entier, 1er octobre lu dans l\'archive');
+  proche(prix(P.sem[0].niv).PP, (s44.H + s44.L + s44.C) / 3, 'wPP de la semaine 45 sur la 44, lue dans le fichier minute');
+  proche(prix(P.jour[0].niv).PP, (v.H + v.L + v.C) / 3, 'PP du 2 novembre sur le 30 octobre');
+  assert.ok(P.jour[1].niv && P.jour[2].niv, 'les séances suivantes gardent leurs pivots du graphe');
+  assert.ok(appels.filter(f => f.endsWith('.json.gz')).length === 2, 'deux fichiers demandés à l\'archive : la veille et le jour');
+  // Chart joined on Wednesday: its week and its first session come from the files for the next periods.
+  const mer = Object.assign(g(nov.filter(b => b._date >= '2026-11-04')), { sym: 'T9', tf: '1000t' });
+  P = await lire(F, mer, defaut);
+  proche(prix(P.sem[0].niv).PP, (s44.H + s44.L + s44.C) / 3, 'mercredi seul : semaine 44 par les fichiers');
+  // RTH only: file bars outside 09:30-16:00 are left out.
+  const octR = hlc(barsDe(() => true).filter(b => b.m >= 930 && b.m < 1320));
+  proche(prix((await lire(F, G, avec({ rth: true }))).mois[0].niv).PP, (octR.H + octR.L + octR.C) / 3, 'RTH seul sur les fichiers');
+  // An incomplete archive day masks the month; a missing one too.
+  const defs3 = [];
+  const charger = (hists) => { const d = []; vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(x) { d.push(x); return true; }, redessiner() {} }, console, HFQSessions, Blob, Response, DecompressionStream, setTimeout,
+    HFQSymGuard: { histFile: (t, s) => t + '_' + s + '.json' },
+    fetch(f) { return new Promise(ok => attente.push(() => ok(f.endsWith('.json.gz') ? (f in hists ? { ok: true, arrayBuffer: async () => zlib.gzipSync(Buffer.from(JSON.stringify(hists[f]))) } : { ok: false }) : { ok: true, json: () => FICHIERS[f] }))); } })); return d[0]; };
+  for (const [nom, hists] of [['incomplet', enHists('T9', archives(octobre.sessions.slice(0, 2), ['2026-10-01']))], ['absent', {}]]) {
+    const X = charger(hists), Q = await lire(X, G, defaut);
+    assert.equal(Q.mois[0].niv, null, '1er octobre ' + nom + ' : mois masqué');
+    assert.ok(Q.sem[0].niv && Q.jour[0].niv, nom + ' : semaine et veille, dans le fichier minute, tracées');
+  }
+}
+

@@ -28,6 +28,7 @@ const graphe = (B, o = {}) => {
     cadre: { gauche: 0, droite: 1000, haut: -1e9, bas: 1e9 },
     barre: i => { lus.barre++; return B[i]; }, x: i => { lus.x++; return (i - g0) * col; }, y: v => v,
     // Points copied out of the study's vm realm, so deepEqual compares plain arrays.
+    etiquette(p, opt) { (this.tags = this.tags || []).push({ p, opt }); },
     trait(p, opt) { traits.push({ p: Array.from(p, q => [...q]), opt: Object.assign({}, opt, opt.pointille && { pointille: [...opt.pointille] }) }); }, texte(x, y, t, opt) { textes.push({ x, y, t, opt }); },
     traits, textes, lus }, o);
 };
@@ -52,6 +53,10 @@ const barre = (l, h, c, extra) => Object.assign({ o: c, h, l, c, lv: [] }, extra
       ref < 0 ? butees++ : contacts++;
     }
     E.dessine(g, avec({ hautD: d, basD: d }));
+    assert.equal((g.tags || []).length, 0, 'étiquettes d\'axe décochées par défaut');
+    const ga = graphe(B, { col: 2, gauche: 100, tick: db.tick || 0.25 });
+    E.dessine(ga, avec({ hautD: d, basD: d, axe: true }));
+    assert.deepEqual(ga.tags.map(t => [t.p, t.opt.texte]), Array.from(R.L, v => [v.p, (v.s > 0 ? '+' : '−') + d + ' t']), 'étiquettes d\'axe au prix des niveaux');
     assert.equal(g.traits.length, 2);
     g.traits.forEach((t, k) => {
       const v = R.L[k];

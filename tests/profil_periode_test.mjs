@@ -28,6 +28,8 @@ const defs = charger();
 assert.deepEqual(defs.map(d => d.id), ['profil-periode', 'profil-periode-b', 'profil-periode-c', 'profil-periode-d'], 'ids stables');
 assert.deepEqual(defs.map(d => d.reglages[0].defaut), ['jour', 'sem', 'mois', 'us'], 'période par défaut de chaque instance');
 const E = defs[0];
+// Reduced CME sessions (feriesUS type `reduit`) close at 13:00 ET: a week or month holding one is whole.
+assert.deepEqual([E.outils.finSeance('2026-09-07', 1380), E.outils.finSeance('2026-09-08', 1380), E.outils.finSeance('2026-11-26', 390)], [1140, 1380, 210], 'séance écourtée : fin à 13:00 ET');
 const defaut = Object.fromEntries(E.reglages.map(x => [x.k, x.defaut]));
 const avec = o => Object.assign({}, defaut, o);
 
@@ -68,6 +70,10 @@ const sem = d => E.outils.semaine(d);
   const Z = E.outils.zoneValeur([10, 40, 10, 1], 0.75);
   assert.deepEqual([Z.val, Z.vah], [1, 2], 'voisins ex aequo : le haut d\'abord');
 }
+
+// 1b. Auto row step follows Turning Trade: one point on the Nasdaq family, one tick elsewhere.
+assert.deepEqual(['NQZ6', 'MNQH7', 'NQ', 'ESZ6', 'MESZ6', 'CLF7', ''].map(s => E.outils.pasAuto(s, 0.25)), [4, 4, 4, 1, 1, 1, 1], 'pas auto par symbole');
+assert.equal(E.outils.pasAuto('NQZ6', 0.5), 2, 'pas auto suit le tick');
 
 // 2. Session profile on real ES: the last session, bid and ask per tick; VA holds 70 % and the POC.
 {
@@ -169,6 +175,17 @@ const synth = (dates, M = [0, 1, 1379]) => dates.flatMap((date, s) => [0, 1, 2].
   assert.equal(cour(g(tard), avec({ periode: 'sem' })).partiel, '2026-10-12', 'lundi pris plus d\'une heure après son ouverture : partiel');
 }
 
+// 6a. Footprint bars carry `_sd` instead of `_date`: same sessions, week and month as the candles.
+{
+  const B = synth(jours('2026-08-31', '2026-10-14'));
+  const sd = B => B.map(b => { const c = Object.assign({ _sd: b._date }, b); delete c._date; return c; });
+  for (const T of ['jour', 'sem', 'mois', 'us']) {
+    const ref = resume(cour(g(B), avec({ periode: T }))), fp = resume(cour(g(sd(B)), avec({ periode: T })));
+    assert.deepEqual(fp, ref, 'footprint `_sd` : ' + T + ' = bougies');
+  }
+  assert.equal(cour(g(sd(B.filter(b => b._date >= '2026-10-02'))), avec({ periode: 'mois' })).partiel, '2026-10-02', 'footprint `_sd` : octobre chargé depuis le 2 : partiel');
+}
+
 // 6b. A tick chart that does not start its week or month is completed from the candles' minute file,
 // read once by fetch; masked until it is read, if the file does not reach the first business day, or
 // if it has a gap of more than four days. A minute chart comes from that file: masked, nothing read.
@@ -233,6 +250,40 @@ const synth = (dates, M = [0, 1, 1379]) => dates.flatMap((date, s) => [0, 1, 2].
   const avant = appels.length;
   assert.equal(cour(g(B.filter(b => b._date >= '2026-10-06'), { sym: 'TK5' }), M, D).partiel, '2026-10-06', 'graphe en minutes : masqué');
   assert.equal(appels.length, avant, 'graphe en minutes : rien lu');
+}
+
+// 6d. Days older than the minute file come from the hub's per-day gzip archive: the file from the month's third
+//     business day, the first two served by the archive, the tick chart from the fourth: October equals the chart
+//     that holds it whole. An incomplete archive day masks it.
+{
+  const zlib = await import('node:zlib');
+  const B = synth(jours('2026-08-31', '2026-10-14')), HISTS = {}, FICHIERS = {}, attente = [];
+  const D = charger({ HFQSymGuard: { histFile: (t, s) => t + '_' + s + '.json' }, Blob, Response, DecompressionStream, setTimeout,
+    fetch: f => new Promise(ok => attente.push(() => ok(f.endsWith('.json.gz') ? (f in HISTS ? { ok: true, arrayBuffer: async () => zlib.gzipSync(Buffer.from(JSON.stringify(HISTS[f]))) } : { ok: false }) : { ok: true, json: () => FICHIERS[f] }))) })[0];
+  const servir = async () => { attente.splice(0).forEach(x => x()); for (let k = 0; k < 10; k++) await new Promise(r => setTimeout(r, 2)); };
+  const session = date => ({ date, bars: B.filter(b => b._date === date).map(({ _date, ...b }) => b) });
+  // The hub's archive is cut by UTC calendar day, not by session: the eve's 18:00 ET opening lands in the eve's file and
+  // a day's file ends with the first hours of the next session. One file per UTC day the sessions touch (EDT until
+  // 2026-11-01, EST after), `incomplets` the days flagged complete:false.
+  const t18 = date => { const [y, mo, d] = date.split('-').map(Number); return Date.UTC(y, mo - 1, d - 1, date < '2026-11-01' ? 22 : 23, 0) / 1000; };
+  const archives = (sessions, incomplets = []) => { const F = {}; for (const s of sessions) for (const b of s.bars) { const t = t18(s.date) + 60 * b.m, day = new Date(t * 1000).toISOString().slice(0, 10); (F[day] ??= { day, complete: !incomplets.includes(day), bars: [] }).bars.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: 0, ladder: (b.lv || []).map(l => [l[0], l[1], l[2], 0]) }); } return F; };
+  const enHists = (sym, F) => Object.fromEntries(Object.entries(F).map(([d, f]) => ['/_hist/profile_' + sym + '_' + d + '.json.gz', f]));
+  const oct = jours('2026-10-01', '2026-10-14'), M = avec({ periode: 'mois' });
+  const plein = cour(g(B.filter(b => b._date >= '2026-10-01')), M, D);
+  // The archive is asked once the minute file is read: one round per file, as the chart redraws in TT.
+  const lire = async G => { for (let k = 0; k < 3; k++) { cour(G, M, D); await servir(); } return cour(G, M, D); };
+  FICHIERS['_footprint_eth_AR.json'] = { sessions: oct.slice(2).map(session) };
+  Object.assign(HISTS, enHists('AR', archives(oct.slice(0, 3).map(session))));
+  const G = g(B.filter(b => b._date >= '2026-10-06'), { sym: 'AR', tf: '1000t' });
+  assert.equal(cour(G, M, D).partiel, '2026-10-06', 'masqué tant que rien n\'est lu');
+  const C = await lire(G);
+  assert.equal(C.partiel, null, 'octobre complété par le fichier et l\'archive');
+  assert.deepEqual([plat(C), C.poc, C.vah, C.val], [plat(plein), plein.poc, plein.vah, plein.val], 'octobre complété = graphe entier');
+  FICHIERS['_footprint_eth_AI.json'] = { sessions: oct.slice(2).map(session) };
+  Object.assign(HISTS, enHists('AI', archives(oct.slice(0, 3).map(session), ['2026-10-01'])));
+  assert.equal((await lire(g(B.filter(b => b._date >= '2026-10-06'), { sym: 'AI', tf: '1000t' }))).partiel, '2026-10-06', 'jour d\'archive incomplet : masqué');
+  FICHIERS['_footprint_eth_AM.json'] = { sessions: oct.slice(2).map(session) };
+  assert.equal((await lire(g(B.filter(b => b._date >= '2026-10-06'), { sym: 'AM', tf: '1000t' }))).partiel, '2026-10-06', 'jour d\'archive absent : masqué');
 }
 
 // 6c. Nothing displayed on missing data. Real whole sessions on the business days from Monday 2 November (winter
@@ -456,7 +507,8 @@ const POINTS = { plein: null, tirets: [6, 4], points: [2, 3] };
   assert.deepEqual(dessin(avec({ periode: 'us' }), g(synth(jours('2026-10-12', '2026-10-14'), [930, 931, 932]))).textes.map(x => x.s.split(' ').slice(0, 2).join(' ')),
     ['POC RTH', 'VAH RTH', 'VAL RTH', 'Séance US'], 'niveaux de la RTH');
   assert.deepEqual(dessin(avec({ periode: 'sem', pocL: false, vaL: false, etiq: false })).traits, [], 'sans lignes');
-  assert.deepEqual(dessin(avec({ periode: 'sem', pocL: false, vaL: false, etiq: false })).textes, [], 'ni étiquettes');
+  assert.equal(dessin(avec({ periode: 'sem', pocL: false, vaL: false, etiq: false })).textes.length, 1, 'sans étiquettes, la légende reste');
+  assert.deepEqual(dessin(avec({ periode: 'sem', pocL: false, vaL: false, etiq: false, legende: false })).textes, [], 'ni étiquettes ni légende');
   assert.deepEqual(dessin(avec({ periode: 'sem', profil: false })).rects, [], 'sans histogramme');
 
   // Previous sessions on their own bars: from their first bar facing right, or from their close facing left,
@@ -556,7 +608,9 @@ if (fs.existsSync(path.join(PAYLOAD, 'hfq-composite-vp.js'))) {
   assert.equal(X.prec.length, 18, 'dix-huit séances précédentes');
   egal(X.prec[0], reference(parDate(B, d => d === '2026-09-22')), 'première séance');
   const t1 = performance.now(); for (let k = 0; k < 50; k++) { defs[2].dessine(G, rM); E.dessine(G, rJ); } const chaud = (performance.now() - t1) / 100;
-  assert.ok(chaud < 2, 'image en cache : ' + chaud.toFixed(3) + ' ms');
+  // One price unit per pixel here (a tick is 0.25 px): the auto step floors at 4 ticks, three times the rows of the
+  // former 3 px floor, hence the margin on this synthetic zoom-out.
+  assert.ok(chaud < 4, 'image en cache : ' + chaud.toFixed(3) + ' ms');
   // NQ-like load: eighty levels per one-minute bar, a session reads in 10 ms or more in one block. The cold
   // compute of "session + nine previous" and the live session, its last bar moving every frame, stay within
   // TT's rule: never three frames over 8 ms in a row.

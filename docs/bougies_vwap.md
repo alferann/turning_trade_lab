@@ -39,6 +39,7 @@ Une notification indique l'instrument, l'ancrage, le niveau franchi et le prix d
 | Borne haute, borne basse | Les deux écarts qui délimitent la bande, en multiples de σ, de −6 à +6, dans n'importe quel ordre ; 0 = la VWAP | +1 et −1 |
 | Tracer la VWAP, Couleur | La VWAP par-dessus le masque | cochée, orange |
 | Tracer les bornes, Couleur | Les deux bornes en tirets | cochée, bleu |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : VWAP et bornes à la dernière barre | décochée |
 | Alertes à la clôture | Allume ou éteint les notifications | cochée |
 | Réarmement (ticks) | Après une alerte sur un niveau, la suivante sur ce même niveau attend une clôture revenue d'au moins N ticks de l'autre côté ; 0 = dès qu'une clôture repasse du côté de la VWAP | 2 |
 | Niveau 1 à 6, Multiplicateur | Jusqu'à six écarts surveillés, chacun des deux côtés de la VWAP ; 0 = la VWAP, franchie dans les deux sens | 1, 2, 3 cochés ; 0, 1,5, 2,5 décochés |
@@ -99,6 +100,7 @@ A notification gives the instrument, the anchor, the level crossed and the close
 | Upper bound, lower bound | The two deviations that bound the band, in multiples of σ, from −6 to +6, in any order; 0 = the VWAP | +1 and −1 |
 | Draw the VWAP, Color | The VWAP on top of the mask | checked, orange |
 | Draw the bounds, Color | The two bounds, dashed | checked, blue |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: VWAP and bounds at the last bar | unchecked |
 | Close alerts | Turns the notifications on or off | checked |
 | Re-arm (ticks) | After an alert on a level, the next one on that level waits for a close back at least N ticks on the other side; 0 = as soon as a close is back on the VWAP side | 2 |
 | Level 1 to 6, Multiplier | Up to six watched deviations, each on both sides of the VWAP; 0 = the VWAP, crossed both ways | 1, 2, 3 checked; 0, 1.5, 2.5 unchecked |

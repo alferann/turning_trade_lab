@@ -30,7 +30,7 @@ Ce que ça change pour la décision : des cibles et des zones de réaction connu
 - **Un trait par niveau**, dans la couleur de sa session dans Turning Trade, depuis la barre de l'extrême jusqu'à la barre qui l'a pris, ou jusqu'au bord droit s'il est encore vierge (ou avec le réglage « Bord droit »).
 - **Étiquettes** au début du trait, collées au bord gauche quand le trait commence hors écran, ou au bout du trait selon le réglage : `Tokyo H`, `Londres L`… (`H` pour le haut au-dessus du trait, `L` pour le bas au-dessous).
 - Seule la dernière occurrence close de chaque session est tracée : pendant la séance de New York, le New York tracé est celui de la veille. La session en cours ne compte qu'une fois close, à l'arrivée de la première barre de la suivante.
-- **Rien n'est tracé sur des données manquantes.** Une session dont le graphe n'a pas toutes les barres n'est pas tracée : prise en cours (le graphe commence après son ouverture), coupée avant sa fin, trouée (plus de 10 minutes sans barre au-delà de la durée d'une barre, le seuil des marques « sans donnée » de Turning Trade ; une heure sur les graphes en ticks, en volume ou en range) ou contenant des barres de comblement. Une session plus ancienne ne prend pas sa place : si la dernière occurrence d'une session manque (séance coupée avant elle, jour ouvré absent du graphe), la précédente n'est plus la dernière et n'est pas tracée non plus. Les niveaux reviennent avec la prochaine occurrence complète.
+- **Rien n'est tracé sur des données manquantes.** Une session dont le graphe n'a pas toutes les barres n'est pas tracée : prise en cours (le graphe commence après son ouverture), coupée avant sa fin, trouée (plus de 10 minutes sans barre au-delà de la durée d'une barre, le seuil des marques « sans donnée » de Turning Trade ; sur les graphes en ticks, en volume ou en range, où l'écart entre deux barres n'est que la durée d'une barre, les trous sont ceux que Turning Trade connaît : début de séance ou coupure non rendus par le courtier) ou contenant des barres de comblement. Une session plus ancienne ne prend pas sa place : si la dernière occurrence d'une session manque (séance coupée avant elle, jour ouvré absent du graphe), la précédente n'est plus la dernière et n'est pas tracée non plus. Les niveaux reviennent avec la prochaine occurrence complète.
 
 ## Configurer
 
@@ -43,6 +43,7 @@ Ce que ça change pour la décision : des cibles et des zones de réaction connu
 | Épaisseur | Épaisseur des traits, de 0,5 à 4 | 1 |
 | Opacité | Opacité des traits et des étiquettes, de 0,05 à 1 | 0,85 |
 | Étiquettes | Nom de la session et H ou L sur les traits | cochée |
+| Étiquettes d'axe | Badges dans la gouttière des prix, à droite, dans la couleur du niveau : niveaux encore en jeu (trait jusqu'au bord droit), nom de la session et H ou L | décochée |
 | Position des étiquettes | À gauche, au début du trait (ou au bord gauche), ou à droite, au bout du trait | à gauche |
 
 Les bornes, les noms et les couleurs se changent dans Turning Trade : menu du graphe, Sessions du monde. Les cases « Compter cette session » de ce panneau n'y changent rien : l'étude prend toujours les quatre sessions, et seules ses propres cases choisissent celles qu'elle affiche. Pas besoin non plus d'afficher les bandes de session sur le graphe.
@@ -89,7 +90,7 @@ What it changes for the decision: targets and reaction zones known in advance, a
 - **One line per level**, in its session's colour in Turning Trade, from the bar of the extreme to the bar that took it, or to the right edge if it is still untouched (or with the "Right edge" setting).
 - **Labels** at the start of the line, stuck to the left edge when the line starts off screen, or at its end per the setting: `Tokyo H`, `London L`… (`H` for the high, above the line, `L` for the low, below it).
 - Only the last closed occurrence of each session is drawn: during the New York session, the New York shown is the previous day's. The current session only counts once closed, when the first bar of the next one arrives.
-- **Nothing is drawn from missing data.** A session the chart does not hold every bar of is not drawn: joined late (the chart starts after its open), cut before its end, holed (more than 10 minutes without a bar beyond one bar's duration, the threshold of Turning Trade's "no data" marks; one hour on tick, volume or range charts) or holding filler bars. An older session does not take its place: if the last occurrence of a session is missing (session cut before it, business day absent from the chart), the one before is no longer the last and is not drawn either. The levels come back with the next complete occurrence.
+- **Nothing is drawn from missing data.** A session the chart does not hold every bar of is not drawn: joined late (the chart starts after its open), cut before its end, holed (more than 10 minutes without a bar beyond one bar's duration, the threshold of Turning Trade's "no data" marks; on tick, volume or range charts, where the time between two bars is only a bar's length, the holes are those Turning Trade knows: session start or outage not served by the broker) or holding filler bars. An older session does not take its place: if the last occurrence of a session is missing (session cut before it, business day absent from the chart), the one before is no longer the last and is not drawn either. The levels come back with the next complete occurrence.
 
 ## Settings
 
@@ -104,6 +105,7 @@ Labels below are those shown when Turning Trade is set to English.
 | Thickness | Line thickness, from 0.5 to 4 | 1 |
 | Opacity | Opacity of lines and labels, from 0.05 to 1 | 0.85 |
 | Labels | Session name and H or L on the lines | checked |
+| Axis labels | Tags in the price gutter, on the right, in the level's color: levels still in play (line to the right edge), session name and H or L | unchecked |
 | Label position | Left, at the start of the line (or the left edge), or right, at its end | left |
 
 Bounds, names and colours are changed in Turning Trade: chart menu, World sessions. The panel's "Count this session" boxes make no difference: the study always takes all four sessions, and only its own boxes choose which ones it shows. Session bands do not need to be shown on the chart either.

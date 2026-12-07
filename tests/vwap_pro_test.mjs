@@ -20,14 +20,21 @@ const J = e => !e || !e.length ? { n: 0, prix: () => 0, bid: () => 0, ask: () =>
 
 // No HFQSessionsMonde in the context: the study falls back to its built-in session defaults. fetch serves the
 // one-minute files of FICHIERS only when servir() is awaited, like a request in flight.
-const defs = [], FICHIERS = {}, appels = [], attente = [];
-vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defs.push(d); return true; } }, console, HFQSessions,
+const defs = [], FICHIERS = {}, HISTS = {}, appels = [], attente = [];
+const zlib = await import('node:zlib');
+// The per-day archive (/_hist/...json.gz) is served gzipped, as the hub does; other files as JSON.
+vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defs.push(d); return true; } }, console, HFQSessions, Blob, Response, DecompressionStream, setTimeout,
   HFQSymGuard: { histFile: (t, s) => t + '_' + s + '.json' },
-  fetch(f) { appels.push(f); return new Promise(ok => attente.push(() => ok({ json: () => FICHIERS[f] }))); } }));
-const servir = async () => { while (attente.length) attente.shift()(); await new Promise(r => setImmediate(r)); };
+  fetch(f) { appels.push(f); return new Promise(ok => attente.push(() => ok(f.endsWith('.json.gz')
+    ? (f in HISTS ? { ok: true, arrayBuffer: async () => zlib.gzipSync(Buffer.from(JSON.stringify(HISTS[f]))) } : { ok: false })
+    : { json: () => FICHIERS[f] }))); } }));
+// The gzip archive goes through web streams: give the pending reads a few turns of the loop.
+const servir = async () => { while (attente.length) attente.shift()(); for (let k = 0; k < 10; k++) await new Promise(r => setTimeout(r, 2)); };
 assert.equal(defs.length, 6, 'six instances');
 assert.deepEqual(defs.map(d => d.id), ['vwap-pro-a', 'vwap-pro-b', 'vwap-pro-c', 'vwap-pro-d', 'vwap-pro-e', 'vwap-pro-f'], 'ids stables');
 const A = defs[0];
+// Reduced CME sessions (feriesUS type `reduit`) close at 13:00 ET: a week or month holding one is whole.
+assert.deepEqual([A.outils.finSeance('2026-09-07', 1380), A.outils.finSeance('2026-09-08', 1380), A.outils.finSeance('2026-11-26', 390)], [1140, 1380, 210], 'séance écourtée : fin à 13:00 ET');
 const defaut = Object.fromEntries(A.reglages.map(x => [x.k, x.defaut]));
 const avec = o => Object.assign({}, defaut, o);
 
@@ -340,6 +347,16 @@ const fin = (C, B, f) => C.vwap[B.findLastIndex(f)];
   assert.equal(rec.filter(x => x.k === 'trait').length, 2 * 3, 'VWAP masqué, bandes gardées');
   assert.equal(rec.filter(x => x.k === 'etiq').length, 0, 'pas d\'étiquette sans le trait');
 
+  // With a real canvas, axis labels wait for the end of the page's frame: hfq-ext.js clips each study to the plot,
+  // gutter excluded. They are drawn in one microtask, under the frame's transform, save/restore balanced.
+  const appels = [];
+  const ctxT = Object.assign({}, ctx, { getTransform: () => 'T', setTransform: t => appels.push('set:' + t), save() { appels.push('save'); }, restore() { appels.push('restore'); } });
+  dessine(Object.assign(g(), { ctx: ctxT }), avec({ etiq: 'tous' }));
+  assert.equal(rec.filter(x => x.k === 'etiq').length, 0, 'aucune étiquette pendant le dessin des études');
+  await Promise.resolve();
+  assert.equal(rec.filter(x => x.k === 'etiq').length, 1 + 2 * 3, 'étiquettes posées après l\'image');
+  assert.ok(appels.includes('set:T') && appels.filter(a => a === 'save').length === appels.filter(a => a === 'restore').length, 'transformation de l\'image, save/restore équilibrés');
+
   // Unsorted multipliers are filled from the inside out: the band 1σ→2.5σ takes the colour of the 2.5σ slot.
   dessine(g(), avec({ sd1: 2.5, sd2: 1, on3: false, f1: 0.1, f2: 0.1 }));
   const fills = rec.filter(x => x.k === 'fill');
@@ -382,6 +399,54 @@ const fin = (C, B, f) => C.vwap[B.findLastIndex(f)];
   const t = performance.now(); for (let k = 0; k < 50; k++) A.dessine(G, six);
   const ms = (performance.now() - t) / 50;
   assert.ok(ms < 1, 'footprint : image chaude ' + ms.toFixed(3) + ' ms');
+}
+
+// 10c. The footprint dates its bars with `_sd`, not `_date` (fpPrepSeance): weekly and monthly anchors, session
+// windows and the one-minute completion read either, so a footprint gives the VWAP of the candles chart. Another
+// instance for each `_sd` run: the cache key of a bar is the same under both names, and only the first n cells of
+// a cache array belong to the chart.
+{
+  const sd = B => B.map(b => { const c = Object.assign({ _sd: b._date }, b); delete c._date; return c; });
+  const egal = (a, b) => a.length === b.length && a.every((v, i) => Number.isNaN(v) ? Number.isNaN(b[i]) : Math.abs(v - b[i]) < 1e-6);
+  for (const anc of ['sem', 'mois', 'eu']) {
+    const r = avec({ anc }), ref = Array.from(A.calcul(g(BR), r).vwap.subarray(0, BR.length)), fp = Array.from(defs[2].calcul(g(sd(BR)), r).vwap.subarray(0, BR.length));
+    assert.ok(egal(fp, ref), 'footprint `_sd` : ' + anc + ' = bougies');
+    if (anc !== 'eu') assert.ok(Number.isFinite(fp[BR.length - 1]), 'footprint `_sd` : ' + anc + ' tracé');
+  }
+  FICHIERS['_footprint_eth_FS.json'] = { sessions: R };
+  const r = avec({ anc: 'sem' }), T = ticks(sd(BT), 'FS');
+  assert.ok(Number.isNaN(defs[3].calcul(T, r).vwap[0]), 'footprint en ticks `_sd` : masqué avant le fichier');
+  await servir();
+  const ref = Array.from(A.calcul(ticks(BT, 'T1'), r).vwap.subarray(0, BT.length)), tk = Array.from(defs[3].calcul(T, r).vwap.subarray(0, BT.length));
+  assert.ok(egal(tk, ref) && Number.isFinite(tk[BT.length - 1]), 'footprint en ticks `_sd` : semaine complétée par le fichier minute');
+}
+
+// 10d. Days older than the minute file come from the hub's per-day gzip archive: the file from the month's second
+//      session, its first served by the archive, the tick chart from the third: week and month equal the chart that
+//      holds the whole file. Masked while the archive is in flight, when its day is incomplete, or missing.
+{
+  // The hub's archive is cut by UTC calendar day, not by session: the eve's 18:00 ET opening lands in the eve's file and
+  // a day's file ends with the first hours of the next session. One file per UTC day the sessions touch (EDT until
+  // 2026-11-01, EST after), `incomplets` the days flagged complete:false.
+  const t18 = date => { const [y, mo, d] = date.split('-').map(Number); return Date.UTC(y, mo - 1, d - 1, date < '2026-11-01' ? 22 : 23, 0) / 1000; };
+  const archives = (sessions, incomplets = []) => { const F = {}; for (const s of sessions) for (const b of s.bars) { const t = t18(s.date) + 60 * b.m, day = new Date(t * 1000).toISOString().slice(0, 10); (F[day] ??= { day, complete: !incomplets.includes(day), bars: [] }).bars.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: 0, ladder: (b.lv || []).map(l => [l[0], l[1], l[2], 0]) }); } return F; };
+  const enHists = (sym, F) => Object.fromEntries(Object.entries(F).map(([d, f]) => ['/_hist/profile_' + sym + '_' + d + '.json.gz', f]));
+  const egal = (a, b) => a.length === b.length && a.every((v, i) => Number.isNaN(v) ? Number.isNaN(b[i]) : Math.abs(v - b[i]) < 1e-6);
+  // The archive is asked once the minute file is read: one round per file, as the chart redraws in TT.
+  const lire = async (D, G, r) => { for (let k = 0; k < 3; k++) { D.calcul(G, r); await servir(); } return Array.from(D.calcul(G, r).vwap.subarray(0, BT.length)); };
+  FICHIERS['_footprint_eth_AR.json'] = { sessions: R.slice(1) };
+  Object.assign(HISTS, enHists('AR', archives(R.slice(0, 2))));
+  for (const anc of ['sem', 'mois']) {
+    const r = avec({ anc }), ref = Array.from(A.calcul(ticks(BT, 'T1'), r).vwap.subarray(0, BT.length));
+    if (anc === 'sem') assert.ok(Number.isNaN(defs[4].calcul(ticks(BT, 'AR'), r).vwap[0]), 'masqué avant la lecture');
+    const tk = await lire(defs[4], ticks(BT, 'AR'), r);
+    assert.ok(egal(tk, ref) && Number.isFinite(tk[BT.length - 1]), anc + ' : premier jour lu dans l\'archive = graphe qui tient tout le fichier');
+  }
+  assert.equal(appels.filter(f => f.includes('profile_AR_')).length, 2, 'deux fichiers demandés à l\'archive : la veille et le jour');
+  FICHIERS['_footprint_eth_AI.json'] = { sessions: R.slice(1) }; Object.assign(HISTS, enHists('AI', archives(R.slice(0, 2), [R[0].date])));
+  FICHIERS['_footprint_eth_AM.json'] = { sessions: R.slice(1) };
+  assert.ok(Number.isNaN((await lire(defs[5], ticks(BT, 'AI'), avec({ anc: 'mois' })))[BT.length - 1]), 'jour d\'archive incomplet : mois masqué');
+  assert.ok(Number.isNaN((await lire(defs[1], ticks(BT, 'AM'), avec({ anc: 'mois' })))[BT.length - 1]), 'jour d\'archive absent : mois masqué');
 }
 
 // 11. Budget: the cold compute spans several frames, never three in a row over 8 ms (TT's suspension rule, so a

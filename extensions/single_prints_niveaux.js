@@ -41,6 +41,7 @@ var ETAT = {sig:'', n:0, vu:0, prev:null, ip:-1, d:'', clos:'', W:{}, Z:[], act:
 var DESC = 'Niveaux 0, 25, 50, 75 et 100 % des zones de single prints des séances closes (celles du Market Profile de TT), depuis le bord d\'entrée ; chaque trait s\'arrête à la première mèche qui le touche, ou au premier profil qui le recroise sur le Market Profile.';
 var DESC_EN = '0, 25, 50, 75 and 100% levels of the single print zones of closed sessions (those of TT\'s Market Profile), from the entry edge; each line stops at the first wick that touches it, or at the first profile that crosses it on the Market Profile.';
 var EN = {
+  'Étiquettes d\'axe':'Axis labels', 
   'Niveaux de single prints':'Single Print Levels', 'Profil TPO':'TPO profile', 'RTH':'RTH', 'Séance complète':'Full session',
   'Hauteur minimale (ticks)':'Minimum height (ticks)',
   'Niveau 0 % (bord d\'entrée)':'0% level (entry edge)', 'Niveau 25 %':'25% level', 'Niveau 50 %':'50% level', 'Niveau 75 %':'75% level',
@@ -65,6 +66,32 @@ function anglais(D){
 }
 // Textes du canevas et des notifications, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 function maintenant(){ return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
@@ -420,7 +447,7 @@ function borne(g, deb, fin, x){
 HFQExt.etude({
   id:'single-prints-niveaux',
   nom:'Niveaux de single prints',
-  famille:'Profil',
+  famille:'Niveaux',
   desc:DESC,
   graphes:['profil','bougies','footprint'],
 
@@ -439,6 +466,7 @@ HFQExt.etude({
     {k:'op',         label:'Opacité',                    type:'number', defaut:0.85, min:0.05, max:1, pas:0.05},
     {k:'etiq',       label:'Étiquettes',                 type:'check',  defaut:true},
     {k:'alerte',     label:'Notification quand un niveau est pris', type:'check', defaut:false},
+    {k:'axe', label:'Étiquettes d\'axe', type:'check', defaut:false},
     {k:'legende',    label:'Légende',                    type:'check',  defaut:true}
   ],
 
@@ -484,6 +512,8 @@ HFQExt.etude({
         var y = g.y(v.p);
         if(y < F.haut || y > F.bas) continue;
         T.push([X[0], y], [X[1], y], [NaN, NaN]);
+        // Etiquette d'axe : niveaux encore vierges seulement, ceux dont le trait va jusqu'au bord droit.
+        if(r.axe && X[1] >= F.droite && g.etiquette) etiqAxe(g, v.p, {couleur:r.couleur, texte:'SP ' + v.q + ' %'});
         // Etiquette au bout du trait ; deux niveaux a moins de 11 px ne portent que la premiere.
         if(r.etiq && (yEtiq === null || Math.abs(y - yEtiq) >= 11 * e)){
           g.texte(X[1] - 3 * e, y - 2 * e, 'SP ' + v.q + ' %  ' + v.p.toFixed(dec), {couleur:r.couleur, opacite:+r.op, taille:10, align:'right', base:'bottom'});
