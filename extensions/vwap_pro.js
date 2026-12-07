@@ -575,22 +575,31 @@ function instance(lettre, d){
       paliers.sort(function(a, b){ return a.mult - b.mult; });
       var th = THEMES[r.theme], colV = th ? th.vwap : r.vwapC;
       var couleur = function(k){ return th ? th.sd[k - 1] : r['c' + k]; };
-      var P0 = [], Hs = [], Bs = [], dernier = -1;
-      for(j = 0; j < paliers.length; j++){ Hs.push([]); Bs.push([]); }
-      for(i = deb; i <= fin; i++){
-        var vw = C.vwap[i];
-        if(!trace(i)){
-          P0.push(null);
-          for(j = 0; j < paliers.length; j++){ Hs[j].push(null); Bs[j].push(null); }
-          continue;
+      // ponytail: polylignes rebaties seulement si le calcul, les bornes, la projection, la derniere barre ou les paliers ont change
+      // (0,7 ms par image et par instance sinon, mesure le 2026-11-05) ; remplir et g.trait ne font que lire les tableaux.
+      // Sonde de la projection verticale sur un prix fini : le VWAP de la derniere barre peut etre NaN (trou de donnees),
+      // et g.y(NaN) figerait la cle au zoom vertical (vu le 2026-11-05).
+      var bf = g.barre(fin), pr = isFinite(C.vwap[fin]) ? C.vwap[fin] : bf && isFinite(+bf.c) ? +bf.c : 0;
+      var vue = C.vue, cle = [C.sig, C.id0, C.der, C.amo ? C.amo.k : '', n, deb, fin, pas, g.x(deb), g.x(fin), g.y(pr), g.y(pr + 1), C.vwap[fin], C.sd[fin], r.theme, seule, paliers.map(function(p){ return p.k + ':' + p.mult; }).join()].join('|');
+      if(!vue || vue.cle !== cle){
+        vue = C.vue = {cle:cle, P0:[], Hs:[], Bs:[], dernier:-1};
+        for(j = 0; j < paliers.length; j++){ vue.Hs.push([]); vue.Bs.push([]); }
+        for(i = deb; i <= fin; i++){
+          var vw = C.vwap[i];
+          if(!trace(i)){
+            vue.P0.push(null);
+            for(j = 0; j < paliers.length; j++){ vue.Hs[j].push(null); vue.Bs[j].push(null); }
+            continue;
+          }
+          // Les deux bouts de chaque troncon et de chaque periode restent, et la derniere barre.
+          if(i % pas && i < fin && trace(i - 1) && trace(i + 1) && C.cle[i - 1] === C.cle[i] && C.cle[i + 1] === C.cle[i]) continue;
+          var x = g.x(i), sd = C.sd[i];
+          vue.P0.push([x, g.y(vw)]);
+          for(j = 0; j < paliers.length; j++){ var e = paliers[j].mult * sd; vue.Hs[j].push([x, g.y(vw + e)]); vue.Bs[j].push([x, g.y(vw - e)]); }
+          vue.dernier = i;
         }
-        // Les deux bouts de chaque troncon et de chaque periode restent, et la derniere barre.
-        if(i % pas && i < fin && trace(i - 1) && trace(i + 1) && C.cle[i - 1] === C.cle[i] && C.cle[i + 1] === C.cle[i]) continue;
-        var x = g.x(i), sd = C.sd[i];
-        P0.push([x, g.y(vw)]);
-        for(j = 0; j < paliers.length; j++){ var e = paliers[j].mult * sd; Hs[j].push([x, g.y(vw + e)]); Bs[j].push([x, g.y(vw - e)]); }
-        dernier = i;
       }
+      var P0 = vue.P0, Hs = vue.Hs, Bs = vue.Bs, dernier = vue.dernier;
       for(j = 0; j < paliers.length; j++){
         var op = +r['f' + paliers[j].k], col = couleur(paliers[j].k);
         remplir(g, j ? Hs[j - 1] : P0, Hs[j], col, op);

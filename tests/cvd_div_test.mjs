@@ -124,10 +124,12 @@ assert.ok(signaux(prix, { conf: 'pivot', minD: 250 }).length < conf.length, 'pla
 assert.ok(signaux(prix, { conf: 'pivot', tol: 0 }).length < conf.length, 'tolérance 0 plus stricte');
 
 // 7. CVD pane follows the price study settings and draws the same signals on CVD pivots.
+await new Promise(r => setTimeout(r, 350)); // partages() relit les réglages de l'étude prix au plus toutes les 300 ms (2026-11-05)
 const pane = signaux(cvd, { conf: 'pivot' });
 assert.equal(pane.length, conf.length, 'mêmes signaux dans le volet');
 assert.ok(pane.every((s, i) => s.t === conf[i].t && s.n === conf[i].n), 'mêmes types et niveaux');
 // A non-default setting of the price study reaches the pane (fewer signals with tolerance 0).
+await new Promise(r => setTimeout(r, 350)); // partages() relit les réglages de l'étude prix au plus toutes les 300 ms (2026-11-05)
 assert.equal(signaux(cvd, { conf: 'pivot', tol: 0 }).length, signaux(prix, { conf: 'pivot', tol: 0 }).length, 'tolérance lue sur l\'étude prix');
 
 // 8. Pre-shot zone: price comes back within preZ ticks of the last retained high while CVD
