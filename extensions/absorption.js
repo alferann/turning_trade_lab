@@ -92,6 +92,12 @@ anglais(EN);
 // Textes du canevas et des notifications, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
 function maintenant(){ return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); }
+// Premier index de [deb, fin] dont l'abscisse atteint x, fin + 1 sinon (copie de vwap_pro.js) :
+// le footprint passe tout l'historique dans premiere..derniere, pas seulement l'ecran.
+function borne(g, deb, fin, x){
+  while(deb <= fin){ var m = (deb + fin) >> 1; if(g.x(m) < x) deb = m + 1; else fin = m - 1; }
+  return deb;
+}
 
 // Date AAAA-MM-JJ en millisecondes UTC, null si la cle n'est pas une date.
 function jour(cle){
@@ -468,7 +474,7 @@ var defAbs = {
   outils:{empile:empile, quantile:quantile, fenetre:fenetre, pousse:pousse},
   dessine:function(g, r){
     var C = calcul(g, r), F = g.cadre, e = g.echelle || 1, ctx = g.ctx, tick = g.tick || 0.25;
-    var deb = g.premiere | 0, der = g.derniere | 0;
+    var der = g.derniere | 0, deb = Math.max(0, borne(g, g.premiere | 0, der, g.cadre.gauche) - 1);
     if(!C.pret && C.lu < 1 && r.legende) g.texte(F.gauche + 8 * e, F.haut + 14 * e, tr('Absorptions : lecture de la tape') + ' ' + Math.floor(100 * C.lu) + ' %', {couleur:'#8a929c', taille:10});
     [C.ev, C.tape].forEach(function(L){
       for(var k = 0; k < L.length; k++){
@@ -547,7 +553,7 @@ var defRep = {
   calcul:function(g, r, rr){ var C = calcul(g, r); reprises(C, g, rr); return C; },
   dessine:function(g, rr){
     var C = calcul(g, partages()), e = g.echelle || 1, ctx = g.ctx, tick = g.tick || 0.25;
-    var deb = g.premiere | 0, der = g.derniere | 0;
+    var der = g.derniere | 0, deb = Math.max(0, borne(g, g.premiere | 0, der, g.cadre.gauche) - 1);
     reprises(C, g, rr);
     [C.ev, C.tape].forEach(function(L){
       for(var k = 0; k < L.length; k++){

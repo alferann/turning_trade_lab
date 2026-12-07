@@ -558,15 +558,21 @@ function calcCache(g, r){
 // masquee. HFQExt.etudes(), la liste du panneau, ne lit que les reglages
 // demandes (1 ms) ; inventaire() relit ceux de toutes les etudes chargees
 // (20 a 30 ms avec 24 etudes), ce qui suspendait le volet.
+// ponytail: relu au plus toutes les 300 ms (comme absorption.js) : chaque get() reparse les reglages du graphe, 1,4 ms par image mesures le 2026-11-05.
+var PART = {t:-Infinity, r:null};
 function partages(){
+  var t = maintenant();
+  if(PART.r && t - PART.t < 300) return PART.r;
+  var out = DEFAUTS;
   try{
-    var L = HFQExt.etudes(), out = {}, i, k;
+    var L = HFQExt.etudes(), i, k;
     for(i = 0; i < L.length; i++) if(L[i].id === 'ext:cvddiv-prix'){
+      out = {};
       for(k = 0; k < L[i].params.length; k++) out[L[i].params[k].k] = L[i].params[k].get();
-      return out;
     }
   }catch(_){}
-  return DEFAUTS;
+  PART.t = t; PART.r = out;
+  return out;
 }
 
 // Notifications : une fois par signal, pour la seance en cours seulement. La

@@ -687,9 +687,14 @@ function rangees(R, pas){
 // rangee du POC cerclee.
 function histogramme(Q, g, r, R, pas, x0, dir, W){
   var F = g.cadre, e = g.echelle || 1, t = g.tick || 0.25, rows = rangees(R, pas), max = 0, k;
+  // ponytail: echelle supposee lineaire pour ecarter sans g.y les rangees hors cadre (2 060 g.y par image sinon) ; le test exact sur y0/h reste.
+  var q0 = rows.length ? rows[0][0] * pas : 0, yA = g.y(q0 * t), pente = g.y((q0 + 1) * t) - yA;
+  var qa = q0 + (F.haut - yA) / pente, qb = q0 + (F.bas - yA) / pente, qLo = Math.min(qa, qb) - 1, qHi = Math.max(qa, qb) + 1;
   for(k = 0; k < rows.length; k++) max = Math.max(max, rows[k][1] + rows[k][2]);
   for(k = 0; k < rows.length; k++){
-    var i0 = rows[k][0] * pas, i1 = i0 + pas - 1, ya = g.y((i1 + 0.5) * t), yb = g.y((i0 - 0.5) * t);
+    var i0 = rows[k][0] * pas, i1 = i0 + pas - 1;
+    if(i1 < qLo || i0 > qHi) continue;
+    var ya = g.y((i1 + 0.5) * t), yb = g.y((i0 - 0.5) * t);
     var y0 = Math.min(ya, yb), h = Math.abs(yb - ya);
     if(y0 > F.bas || y0 + h < F.haut) continue;
     if(h > 3 * e){ y0 += 0.5 * e; h -= e; }

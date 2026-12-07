@@ -225,8 +225,13 @@ function dessine(C, rang, g, r){
   var P = X.P, pas = P.tick || t, xR = F.droite - F.largeur * r.decal / 100, W = F.largeur * r.largeur / 100, k;
   var cotes = r.mode === 'empile' && P.hasSides && P.bids && P.asks, aVA = P.val != null && P.vah != null;
   var Q = {hors:[], va:[], poc:[], achat:[], vente:[], achatH:[], venteH:[], cadre:[]};
+  // ponytail: echelle supposee lineaire pour ecarter sans g.y les rangees hors cadre (3 126 g.y par image sinon) ; le test exact sur y0/h reste.
+  var p0 = P.prices.length ? P.prices[0] : 0, yA = g.y(p0), pente = (g.y(p0 + pas) - yA) / pas;
+  var pa = p0 + (F.haut - yA) / pente, pb = p0 + (F.bas - yA) / pente, pLo = Math.min(pa, pb) - pas, pHi = Math.max(pa, pb) + pas;
   if(r.profil && c) for(k = 0; k < P.prices.length; k++){
-    var p = P.prices[k], ya = g.y(p + pas / 2), yb = g.y(p - pas / 2), y0 = Math.min(ya, yb), h = Math.abs(yb - ya);
+    var p = P.prices[k];
+    if(p < pLo || p > pHi) continue;
+    var ya = g.y(p + pas / 2), yb = g.y(p - pas / 2), y0 = Math.min(ya, yb), h = Math.abs(yb - ya);
     if(y0 > F.bas || y0 + h < F.haut) continue;
     if(h > 3 * e){ y0 += 0.5 * e; h -= e; }
     var va = aVA && p + pas / 2 > P.val && p - pas / 2 <= P.vah, poc = P.poc >= p - pas / 2 && P.poc < p + pas / 2;
