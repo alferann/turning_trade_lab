@@ -176,9 +176,13 @@ assert.ok(froid < 8 && ms < 8, 'budget 8 ms, mesuré froid ' + froid.toFixed(2) 
 
 // 10a. Live edge: a tick less than 250 ms after the last compute is served from the cache and a redraw is
 // scheduled; past 250 ms the tick is computed. Off the live edge every change is computed at once.
+// The archive is cut after its last full session: the session being recorded may hold a hole, and the
+// study masks it, so its last bar would draw nothing.
 {
   ({ prix, cvd } = charger()); surch = {};
-  const B = bars.map(b => Object.assign({}, b)), last = B[N - 1], rl = Object.assign(defaut(cvd), { style: 'ligne' });
+  const pleine = s => s.bars[0].m === 0 && s.bars.at(-1).m >= 1320 && s.bars.every((b, k) => !k || b.m - s.bars[k - 1].m <= 11);
+  const B = db.sessions.slice(0, db.sessions.findLastIndex(pleine) + 1).flatMap(s => s.bars.map(b => Object.assign({ _date: s.date }, b)));
+  const N = B.length, last = B[N - 1], rl = Object.assign(defaut(cvd), { style: 'ligne' });
   const fin = (derniere) => { const rec = []; cvd.dessine(g(B, N - 1380, derniere, rec), rl);
     const l = rec.find(x => x.k === 'trait' && x.o.couleur === rl.ccvd); return l && l.p.filter(p => isFinite(p[1])).at(-1)[1]; };
   const avant = fin(N - 1);
