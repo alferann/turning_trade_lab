@@ -58,6 +58,32 @@ function anglais(D){
   }
 }
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 // Date de seance d'une barre : `_date` sur les bougies, `_sd` sur le footprint.
@@ -215,7 +241,7 @@ HFQExt.etude({
         if(!(y >= F.haut && y <= F.bas)) return;
         g.trait([[x0, y], [F.droite, y]], {couleur:r[v.k + 'C'], epaisseur:+r[v.k + 'E'] || 1, opacite:op,
           pointille:attenue ? POINTILLE.tirets : POINTILLE[r[v.k + 'T']] || null});
-        if(r.axe && g.etiquette) g.etiquette(v.p, {couleur:r[v.k + 'C'], texte:v.nom});
+        if(r.axe && g.etiquette) etiqAxe(g, v.p, {couleur:r[v.k + 'C'], texte:v.nom});
         if(r.etiq) g.texte(xe, y - 2 * e, v.nom + (r.etiqPrix ? ' ' + v.p.toFixed(dec) : ''), {couleur:r[v.k + 'C'], opacite:op, taille:10, base:'bottom'});
       });
     };

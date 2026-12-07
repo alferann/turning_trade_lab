@@ -103,6 +103,32 @@ function anglais(D){
 }
 // Textes du canevas, que HFQI18n ne voit pas.
 function tr(s){ return typeof HFQI18n !== 'undefined' && HFQI18n.t ? HFQI18n.t(s) : s; }
+
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 anglais(EN);
 
 var DECAL = {};
@@ -613,11 +639,11 @@ function instance(lettre, d){
       if(r.vwapOn) g.trait(P0, {couleur:colV, epaisseur:+r.vwapE || 1.5, pointille:POINTILLE[r.vwapT] || null});
       if(r.etiq !== 'off' && dernier >= 0){
         var v0 = C.vwap[dernier], s0 = C.sd[dernier];
-        if(r.vwapOn) g.etiquette(v0, {couleur:colV, texte:tr(NOMS[r.anc] || 'VWAP'), sansTrait:true});
+        if(r.vwapOn) etiqAxe(g, v0, {couleur:colV, texte:tr(NOMS[r.anc] || 'VWAP'), sansTrait:true});
         if(r.etiq === 'tous') for(j = 0; j < paliers.length; j++){
           var e2 = paliers[j].mult * s0, c2 = couleur(paliers[j].k), txt = paliers[j].mult + 'σ';
-          g.etiquette(v0 + e2, {couleur:c2, texte:'+' + txt, sansTrait:true});
-          g.etiquette(v0 - e2, {couleur:c2, texte:'−' + txt, sansTrait:true});
+          etiqAxe(g, v0 + e2, {couleur:c2, texte:'+' + txt, sansTrait:true});
+          etiqAxe(g, v0 - e2, {couleur:c2, texte:'−' + txt, sansTrait:true});
         }
       }
     }

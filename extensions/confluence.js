@@ -29,6 +29,31 @@ var FOND = 'rgba(12,14,20,0.82)';
 
 var CACHE = {cleFixe:'', fixe:null, cle:'', R:null};
 
+// Etiquettes d'axe posees une fois l'image de la page finie : hfq-ext.js
+// rogne le dessin des etudes au cadre du graphe, qui s'arrete au bord de la
+// gouttiere des prix (right = axisLeft) ; le prix, et le nom en « Intitule dans
+// la gouttiere », y etaient coupes.
+// ponytail: microtache comme devant() de confluence.js, appel direct sans canevas (bancs) ; a retirer si HFQExt cesse de rogner g.etiquette.
+var ETIQ_AXE = null;
+function etiqAxe(g, p, o){
+  var c = g.ctx;
+  if(!c || !c.getTransform) return g.etiquette(p, o);
+  if(!ETIQ_AXE){
+    ETIQ_AXE = {c:c, T:c.getTransform(), L:[]};
+    Promise.resolve().then(function(){
+      var D = ETIQ_AXE;
+      ETIQ_AXE = null;
+      D.c.save();
+      try{
+        D.c.setTransform(D.T);
+        for(var i = 0; i < D.L.length; i++) D.L[i][0].etiquette(D.L[i][1], D.L[i][2]);
+      }catch(_){}
+      D.c.restore();
+    });
+  }
+  ETIQ_AXE.L.push([g, p, o]);
+}
+
 // Seances du graphe. Footprint : pas de _date, une seance commence quand les
 // minutes repartent en arriere.
 function seances(g){
@@ -504,14 +529,14 @@ var def = {
         for(k = 0; k < z.items.length; k++) noms.push(z.items[k].nom);
         var ym = g.y((z.bas + z.haut) / 2);
         if(c){ if(ym > F.haut && ym < F.bas) textes.push([badge, g, ym, z.score, noms.join(' · '), proche ? r.cprox : col, r.fsize]); }
-        else g.etiquette((z.bas + z.haut) / 2, {couleur:col, texte:z.score + ' · ' + noms.join(' '), sansTrait:true});
+        else etiqAxe(g, (z.bas + z.haut) / 2, {couleur:col, texte:z.score + ' · ' + noms.join(' '), sansTrait:true});
       }
     }
     // Etiquettes d'axe : une par zone notee, score et noms des niveaux (sans contexte de dessin, les badges y sont deja).
     if(r.axe && c && g.etiquette) for(var za = 0; za < R.zones.length; za++){
       var Za = R.zones[za];
       if(Za.score < r.minScore) continue;
-      g.etiquette((Za.bas + Za.haut) / 2, {couleur:Za.score >= 4 ? r.c4 : Za.score === 3 ? r.c3 : r.c2, texte:Za.score + ' · ' + Za.items.map(function(x){ return x.nom; }).join(' '), sansTrait:true});
+      etiqAxe(g, (Za.bas + Za.haut) / 2, {couleur:Za.score >= 4 ? r.c4 : Za.score === 3 ? r.c3 : r.c2, texte:Za.score + ' · ' + Za.items.map(function(x){ return x.nom; }).join(' '), sansTrait:true});
     }
     if(textes.length) devant(g, textes);
   }
