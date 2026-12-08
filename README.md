@@ -23,6 +23,7 @@
 | Niveaux de single prints | `extensions/single_prints_niveaux.js` | Niveaux 0, 25, 50, 75 et 100 % des zones de single prints des séances closes, depuis le bord d'entrée ; chaque trait s'arrête à la première mèche qui le touche, ou au premier profil qui le recroise sur le Market Profile | [`docs/single_prints_niveaux.md`](docs/single_prints_niveaux.md) |
 | Boîtes de sessions | `extensions/boites_sessions.js` | Chaque session du monde de TT (Tokyo, Londres, New York, clôture) dans une boîte de son haut à son bas, à sa couleur ; en option nom, ouverture et clôture, amplitude en ticks et VWAP de session | [`docs/boites_sessions.md`](docs/boites_sessions.md) |
 | Ouverture et clôture du jour | `extensions/ouverture_cloture.js` | Ouverture de la séance du jour et clôture de la séance précédente (celle du jour une fois close), ETH ou RTH, jusqu'au bord droit | [`docs/ouverture_cloture.md`](docs/ouverture_cloture.md) |
+| Flux de moyennes mobiles | `extensions/flux_mm.js` | Moyenne rapide et lente des clôtures (simple, exponentielle ou pondérée), traits et zone entre elles en vert quand la rapide est au-dessus, en rouge sinon | [`docs/flux_mm.md`](docs/flux_mm.md) |
 
 ## Installer
 
@@ -51,6 +52,7 @@ node tests/ligne_distance_test.mjs
 node tests/single_prints_niveaux_test.mjs
 node tests/boites_sessions_test.mjs
 node tests/ouverture_cloture_test.mjs
+node tests/flux_mm_test.mjs
 node tests/niveaux_sessions_test.mjs   # charge aussi les sessions du monde de Turning Trade (TT_PAYLOAD)
 node tests/i18n_test.mjs   # anglais de toutes les études, comparé au dictionnaire de Turning Trade (TT_PAYLOAD)
 ```
@@ -88,6 +90,7 @@ Third-party studies for [Turning Trade](https://turningtrade.com), the futures t
 | Single Print Levels | `extensions/single_prints_niveaux.js` | 0, 25, 50, 75 and 100% levels of the single print zones of closed sessions, from the entry edge; each line stops at the first wick that touches it, or at the first profile that crosses it on the Market Profile | [`docs/single_prints_niveaux.md`](docs/single_prints_niveaux.md) |
 | Session Boxes | `extensions/boites_sessions.js` | Each of TT's world sessions (Tokyo, London, New York, close) in a box from its high to its low, in its colour; optional name, open and close, range in ticks and session VWAP | [`docs/boites_sessions.md`](docs/boites_sessions.md) |
 | Daily Open/Close | `extensions/ouverture_cloture.js` | Open of the day's session and close of the previous one (the day's own once closed), ETH or RTH, to the right edge | [`docs/ouverture_cloture.md`](docs/ouverture_cloture.md) |
+| Moving Average Flow | `extensions/flux_mm.js` | Fast and slow moving averages of the closes (simple, exponential or weighted), lines and the zone between them green when the fast one is above, red otherwise | [`docs/flux_mm.md`](docs/flux_mm.md) |
 
 The getting-started guides are in French first, then in English.
 
@@ -118,6 +121,7 @@ node tests/ligne_distance_test.mjs
 node tests/single_prints_niveaux_test.mjs
 node tests/boites_sessions_test.mjs
 node tests/ouverture_cloture_test.mjs
+node tests/flux_mm_test.mjs
 node tests/niveaux_sessions_test.mjs   # also loads Turning Trade's world sessions (TT_PAYLOAD)
 node tests/i18n_test.mjs   # English of every study, checked against Turning Trade's dictionary (TT_PAYLOAD)
 ```
