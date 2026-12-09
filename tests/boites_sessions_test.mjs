@@ -1,7 +1,8 @@
 // Self-check for extensions/boites_sessions.js on real ES bars baked by Turning Trade:
 // every session box (high, low, open, close, VWAP) against a brute-force reading, TT's own
 // session module, bar-by-bar growth with a live bar, history filled in the middle, sessions
-// not loaded whole (joined late, holed, filler bar) left out, footprint, drawing and budget.
+// not loaded whole (joined late, holed, filler bar) left out, the CME's early closes kept, footprint,
+// drawing and budget.
 // Run: node tests/boites_sessions_test.mjs   (from the repo root; TT_DATA overrides the data
 // folder, TT_PAYLOAD the payload folder)
 import fs from 'node:fs';
@@ -112,6 +113,19 @@ proche(resume(plein(charge(true), g()).occ), A, 'avec le module de TT');
   const tard = plein(charge(), g(bars.slice(30)));
   assert.equal(tard.occ[0].ok, false, 'session prise en cours masquée');
   assert.ok(tard.occ.slice(1).every(o => o.ok), 'les suivantes gardées');
+}
+
+// 5b. The CME's early closes are not holes: Thanksgiving (13:00 ET, in TT's calendar), the day after and
+// Christmas Eve (13:15 ET, not in it) keep their New York box; a day after cut at 13:00 does not.
+{
+  for (const semaine of [['2026-11-25', '2026-11-26', '2026-11-27', '2026-11-30'], ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28']]) {
+    const fin = { '2026-11-26': 1140, '2026-11-27': 1155, '2026-12-24': 1155 }, de = (k, f) => R8[k].bars.filter(b => b.m < f).map(b => Object.assign({ _date: semaine[k] }, b));
+    const TG = [0, 1, 2, 3].flatMap(k => de(k, fin[semaine[k]] || 1380)), R = [...plein(charge(), g(TG)).occ];
+    assert.ok(R.every(o => o.ok), semaine[2] + ' : toutes les sessions gardées ' + R.filter(o => !o.ok).map(o => o.id + ':' + o.i0));
+    assert.equal(R.filter(o => o.id === 'us').length, 4, semaine[2] + ' : New York chaque jour');
+    const coupe = [0, 1, 2, 3].flatMap(k => de(k, k === 2 ? 1140 : fin[semaine[k]] || 1380));
+    assert.deepEqual([...plein(charge(), g(coupe)).occ].filter(o => !o.ok).map(o => o.id), ['us'], semaine[2] + ' coupé à 13:00 : New York masqué');
+  }
 }
 
 // 6. RTH chart: New York 09:30-16:00 then the close session.

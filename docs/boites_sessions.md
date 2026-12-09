@@ -39,7 +39,7 @@ Heures, noms et couleurs se changent dans le panneau Sessions du monde de Turnin
 
 ## Limites connues
 
-- Une session prise en cours (début du graphe), trouée de plus de 10 minutes, coupée avant sa fin ou qui contient une barre de comblement n'a pas de boîte. Sur les graphes en ticks, en volume ou en range, l'étude lit les trous connus de Turning Trade ; un trou qu'il ignore lui échappe aussi.
+- Une session prise en cours (début du graphe), trouée de plus de 10 minutes, coupée avant sa fin ou qui contient une barre de comblement n'a pas de boîte. Les clôtures anticipées du CME (13:00 New York à Thanksgiving, 13:15 le lendemain et le 24 décembre) ne coupent pas la séance ; un 3 juillet écourté passerait pour une séance coupée. Sur les graphes en ticks, en volume ou en range, l'étude lit les trous connus de Turning Trade ; un trou qu'il ignore lui échappe aussi.
 - La dernière session du graphe est traitée comme en cours : si l'historique s'arrête au milieu d'une session sans être en direct, sa boîte s'arrête là.
 - Une session décochée dans « Compter cette session » de Turning Trade garde sa boîte : seules les cases de l'étude choisissent ce qui s'affiche.
 
@@ -84,6 +84,6 @@ Times, names and colours are changed in Turning Trade's world sessions panel; th
 
 ## Known limits
 
-- A session joined late (start of the chart), with a hole over 10 minutes, cut before its end or holding a filler bar gets no box. On tick, volume or range charts the study reads the holes Turning Trade knows; a hole Turning Trade misses is missed too.
+- A session joined late (start of the chart), with a hole over 10 minutes, cut before its end or holding a filler bar gets no box. The CME's early closes (13:00 New York on Thanksgiving, 13:15 the day after and on December 24) do not cut the session; a shortened July 3 would pass for a cut session. On tick, volume or range charts the study reads the holes Turning Trade knows; a hole Turning Trade misses is missed too.
 - The chart's last session is treated as live: if the history stops mid-session without being live, its box stops there.
 - A session unchecked in Turning Trade's "Count this session" keeps its box: only the study's own boxes choose what shows.

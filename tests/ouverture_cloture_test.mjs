@@ -1,6 +1,7 @@
 // Self-check for extensions/ouverture_cloture.js on real ES bars baked by Turning Trade: the day's open
 // and the previous close (the day's own once closed), ETH or RTH, against the bars themselves; sessions
-// not loaded at their bounds, a missing business day, a reduced CME session, footprint, RTH chart,
+// not loaded at their bounds, a missing business day, a reduced CME session (early closes missing from
+// TT's calendar included), footprint, RTH chart,
 // tick chart and drawing.
 // Run: node tests/ouverture_cloture_test.mjs   (from the repo root; TT_DATA overrides the data folder,
 // TT_PAYLOAD the payload folder)
@@ -89,6 +90,16 @@ assert.deepEqual(calc(B1), { ouv: { p: jour[0].o, i: i0 }, clo: { p: veille.at(-
   const th = seance(2, '2026-11-26', b => b.m < 1140), ve = seance(3, '2026-11-27', b => b.m < 600);
   assert.deepEqual(calc([...th, ...ve]).clo, { p: th.at(-1).c, i: th.length, nom: 'Clôture veille' }, 'séance écourtée : clôture à 13:00');
   assert.deepEqual(calc([...th, ...ve], avec({ seance: 'rth' })).clo.p, th.at(-1).c, 'séance écourtée en RTH');
+  // The day after (13:15 ET) and Christmas Eve, early closes missing from TT's calendar: the close is the
+  // 13:14 bar, on the next business day and on the day itself once over; a cut at 13:00 is still incomplete.
+  for (const [jour, suivant] of [['2026-11-27', '2026-11-30'], ['2026-12-24', '2026-12-28']]) {
+    const bf = seance(2, jour, b => b.m < 1155), lu = seance(3, suivant, b => b.m < 600);
+    assert.deepEqual(calc([...bf, ...lu]).clo, { p: bf.at(-1).c, i: bf.length, nom: 'Clôture veille' }, jour + ' : clôture à 13:15');
+    assert.deepEqual(calc([...bf, ...lu], avec({ seance: 'rth' })).clo.p, bf.at(-1).c, jour + ' : clôture à 13:15 en RTH');
+    assert.deepEqual(calc(bf).clo, { p: bf.at(-1).c, i: bf.length - 1, nom: 'Clôture du jour' }, jour + ' : séance du jour close');
+    const coupe = seance(2, jour, b => b.m < 1140);
+    assert.equal(calc([...coupe, ...lu]).raisonC, 'clôture masquée : séance incomplète ou absente', jour + ' : coupée à 13:00');
+  }
 }
 
 // 6. Footprint (session date in `_sd`), RTH chart, tick chart: same levels.
