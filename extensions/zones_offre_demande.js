@@ -23,15 +23,17 @@
 var TOL = 10;
 var BUDGET_MS = 4;
 
-var DESC = 'Zones d\'offre et de demande, modèle base + départ (RBR, DBR, RBD, DBD) : bougies de base suivies d\'une jambe de départ impulsive. Cherchées par défaut sur des bougies de 45 min, dessinées sur celles du graphe. Zone prolongée jusqu\'à deux clôtures de suite au-delà de son bord distal, atténuée une fois testée.';
-var DESC_EN = 'Supply and demand zones, base + departure model (RBR, DBR, RBD, DBD): base candles followed by an impulsive departure leg. Searched on 45-minute candles by default, drawn on the chart\'s. A zone runs until two closes in a row beyond its distal edge, dimmed once tested.';
+var DESC = 'Zones d\'offre et de demande, au choix modèle base + départ (RBR, DBR, RBD, DBD) ou blocs d\'ordres de LuxAlgo. Cherchées sur une unité plus fine que le graphe (auto, fixe ou plusieurs superposées), dessinées sur ses bougies. Zone prolongée jusqu\'à sa cassure, atténuée une fois testée.';
+var DESC_EN = 'Supply and demand zones, either base + departure model (RBR, DBR, RBD, DBD) or LuxAlgo order blocks. Searched on a finer timeframe than the chart (auto, fixed or several stacked), drawn on its candles. A zone runs until broken, dimmed once tested.';
 var EN = {
   'Zones d\'offre et de demande':'Supply & Demand Zones', 'Période du range moyen':'Average range period',
   'Départ minimal (× range moyen)':'Minimum departure (× average range)', 'Corps de base maximal (% du range)':'Maximum base body (% of range)',
   'Bougies de base au plus':'Maximum base candles', 'Bougies de départ au plus':'Maximum departure candles', 'Couleur demande':'Demand color', 'Couleur offre':'Supply color',
   'Opacité des zones':'Zone opacity', 'Opacité des zones testées':'Tested zone opacity', 'Zones cassées':'Broken zones',
   'Type de motif':'Pattern type', 'Étiquettes d\'axe':'Axis labels', 'Légende':'Legend',
-  'Unité de détection':'Detection timeframe', 'Graphe':'Chart', 'Clôtures de cassure':'Closes to break',
+  'Unité de détection':'Detection timeframe', 'Méthode':'Method', 'Base + départ':'Base + departure',
+  'Blocs d\'ordres (LuxAlgo)':'Order blocks (LuxAlgo)', 'Auto (rapport au graphe)':'Auto (ratio to chart)', 'Plusieurs unités':'Several timeframes',
+  'Longueur de swing (blocs d\'ordres)':'Swing length (order blocks)', 'Graphe':'Chart', 'Clôtures de cassure':'Closes to break',
   '5 min':'5 min', '15 min':'15 min', '30 min':'30 min', '45 min':'45 min', '1 h':'1 h', '2 h':'2h',
   'Zone de demande':'Demand zone', 'Zone d\'offre':'Supply zone', 'calcul en cours':'computing', 'masqué : lecture des trous en cours':'hidden: reading data gaps'
 };
@@ -185,8 +187,8 @@ function base(x, Q, p){ x = vraie(x, p); return Math.abs(x.c - x.o) <= Q * (x.h 
 // tombent souvent dans la meme bougie. Les zones se cherchent alors sur des barres de U minutes
 // construites depuis les seances a la minute de la page des bougies (RAW_SESS, direct compris ;
 // caSessJouees les coupe a l'heure du replay), puis se replacent sur les bougies du graphe.
-// Une seance garde ses barres tant que sa derniere minute ne change pas.
-var UNI = {memo:typeof WeakMap !== 'undefined' ? new WeakMap() : null, parts:[], V:null};
+// Une seance garde ses barres par unite tant que sa derniere minute ne change pas.
+var UNI = {memo:typeof WeakMap !== 'undefined' ? new WeakMap() : null, U:{}};
 function seancesMinute(){
   try{ if(typeof caSessJouees === 'function'){ var s = caSessJouees(); if(s && s.length) return s; } }catch(_){}
   try{ if(typeof RAW_SESS !== 'undefined' && RAW_SESS && RAW_SESS.length) return RAW_SESS; }catch(_){}
@@ -207,22 +209,23 @@ function agreger(S, U){
 function serieUnite(g, U){
   var L = seancesMinute();
   if(!L) return null;
-  var parts = [], meme = true, i;
+  var parts = [], meme = true, i, Q = UNI.U[U] || (UNI.U[U] = {parts:[], V:null});
   for(i = 0; i < L.length; i++){
     var S = L[i];
     if(!S || !S.date || !S.bars || !S.bars.length) continue;
-    var n = S.bars.length, d = S.bars[n - 1], cle = U + ':' + n + ':' + d.m + ':' + d.h + ':' + d.l + ':' + d.c;
-    var m = UNI.memo && UNI.memo.get(S);
-    if(!m || m.cle !== cle){ m = {cle:cle, B:agreger(S, U)}; if(UNI.memo) UNI.memo.set(S, m); }
-    if(UNI.parts[parts.length] !== m.B) meme = false;
-    parts.push(m.B);
+    var n = S.bars.length, d = S.bars[n - 1], cle = n + ':' + d.m + ':' + d.h + ':' + d.l + ':' + d.c;
+    var m = UNI.memo ? UNI.memo.get(S) : null;
+    if(!m){ m = {}; if(UNI.memo) UNI.memo.set(S, m); }
+    if(!m[U] || m[U].cle !== cle) m[U] = {cle:cle, B:agreger(S, U)};
+    if(Q.parts[parts.length] !== m[U].B) meme = false;
+    parts.push(m[U].B);
   }
-  if(!meme || parts.length !== UNI.parts.length || !UNI.V || UNI.V.tf !== U || UNI.V.seance !== g.seance || UNI.V.sym !== g.sym){
+  if(!meme || parts.length !== Q.parts.length || !Q.V || Q.V.seance !== g.seance || Q.V.sym !== g.sym){
     var B = [].concat.apply([], parts);
-    UNI.parts = parts;
-    UNI.V = {n:B.length, tf:U, seance:g.seance, sym:g.sym, barre:function(i){ return B[i] || null; }};
+    Q.parts = parts;
+    Q.V = {n:B.length, tf:U, seance:g.seance, sym:g.sym, barre:function(i){ return B[i] || null; }};
   }
-  return UNI.V;
+  return Q.V;
 }
 // Derniere bougie du graphe qui commence au plus tard a (date, m) : celle qui contient la minute.
 function indexDe(g, date, m){
@@ -234,22 +237,50 @@ function indexDe(g, date, m){
   return r;
 }
 
+// Unites retenues (0 = bougies du graphe). Auto : environ 3/8 de l'unite du graphe, l'unite courante
+// la plus proche en rapport (45 min en 2H, 20 en 1H, 90 en 4H), calee sur les zones tracees a la main
+// par l'utilisateur sur ES et NQ 2H (9 sur 9 en 45 min, 2026-12-09). Plusieurs unites : l'auto, deux
+// crans plus fine, et le graphe. Une unite fixe egale ou plus grande que le graphe : le graphe.
+var ECHELLE = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
+function uniteAuto(tf){
+  var c = tf * 3 / 8, u = 0;
+  for(var i = 0; i < ECHELLE.length; i++)
+    if(ECHELLE[i] < tf && (!u || Math.abs(Math.log(ECHELLE[i] / c)) < Math.abs(Math.log(u / c)))) u = ECHELLE[i];
+  return u;
+}
+function unites(g, r){
+  var tf = g.tf, v = r.unite;
+  if(typeof tf !== 'number') return [0];
+  if(v === 'auto' || v === 'multi'){
+    var a = uniteAuto(tf), k = ECHELLE.indexOf(a);
+    return v === 'auto' || !a ? [a] : k >= 2 ? [ECHELLE[k - 2], a, 0] : [a, 0];
+  }
+  v = Math.round(+v) || 0;
+  return [v > 0 && v < tf ? v : 0];
+}
+function nomUnite(u){ return u >= 60 && !(u % 60) ? u / 60 + 'h' : u + 'm'; }
+
 // Etat : `k` barres closes lues, `P` sommes cumulees des ranges, `Z` toutes les
 // zones {a premiere barre de base, d depart, hi, lo, dem, typ, t premier test,
 // f fin (cassure ou trou), u fin sur trou}, `act` celles encore en jeu, `seg`
 // premiere barre apres le dernier trou. Lecture incrementale a BUDGET_MS par
 // image, reprise tant que la derniere barre lue reste a son index.
-var C = null;
-function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, pret:false, attente:false}; }
+// Un etat par unite (ETATS), `C` celui en cours de lecture. `sw` : swings des blocs d'ordres.
+var C = null, ETATS = {};
+function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, sw:{os:0}, pret:false, attente:false}; }
 function fermer(i){
   for(var j = 0; j < C.act.length; j++){ C.act[j].f = i; C.act[j].u = true; }
   C.act = [];
 }
 // Cassure : N clotures de suite au-dela du bord distal (`nc`, compteur `x`), fin a la derniere.
+// Bloc d'ordres : invalide des qu'un corps passe au-dela de son bord distal, comme chez LuxAlgo.
 function vie(b, i, N){
   for(var j = C.act.length - 1; j >= 0; j--){
     var z = C.act[j];
-    if(z.dem ? b.c < z.lo : b.c > z.hi){ if(++z.x >= N){ z.f = i; C.act.splice(j, 1); continue; } }
+    if(z.ob){
+      if(z.dem ? Math.min(b.o, b.c) < z.lo : Math.max(b.o, b.c) > z.hi){ z.f = i; C.act.splice(j, 1); continue; }
+    }
+    else if(z.dem ? b.c < z.lo : b.c > z.hi){ if(++z.x >= N){ z.f = i; C.act.splice(j, 1); continue; } }
     else z.x = 0;
     if(z.t < 0 && (z.dem ? b.l <= z.hi : b.h >= z.lo)) z.t = i;
   }
@@ -283,13 +314,54 @@ function detecte(g, k, A, K, Q, M, J){
     C.Z.push(z); C.act.push(z);
   }
 }
+// Blocs d'ordres (methode de LuxAlgo, Order Blocks & Breaker Blocks, sans les breakers, choix de
+// l'utilisateur le 2026-12-09) : un sommet de swing est confirme quand la barre i - L depasse les L
+// barres qui la suivent (creux en miroir), sommets et creux en alternance. A la premiere cloture
+// au-dessus du dernier sommet, le bloc haussier est la barre au plus bas creux entre ce sommet et la
+// cassure, de son bas a son haut ; miroir pour le bloc baissier sous le dernier creux.
+function swings(g, i, L){
+  var W = C.sw, b = g.barre(i), j, p, q;
+  if(i - L >= C.seg){
+    p = g.barre(i - L);
+    var hs = true, ls = true;
+    for(j = i - L + 1; j <= i; j++){ q = g.barre(j); if(q.h >= p.h) hs = false; if(q.l <= p.l) ls = false; }
+    if(hs && W.os !== 1){ W.os = 1; W.sh = {i:i - L, p:p.h, x:false}; }
+    else if(ls && W.os !== -1){ W.os = -1; W.sl = {i:i - L, p:p.l, x:false}; }
+  }
+  if(W.sh && !W.sh.x && b.c > W.sh.p){ W.sh.x = true; bloc(g, W.sh.i, i, true); }
+  if(W.sl && !W.sl.x && b.c < W.sl.p){ W.sl.x = true; bloc(g, W.sl.i, i, false); }
+}
+function bloc(g, s, i, up){
+  var k = s + 1 < i ? i - 1 : s, j, x;
+  for(j = k; j > s; j--){ x = g.barre(j); if(up ? x.l <= g.barre(k).l : x.h >= g.barre(k).h) k = j; }
+  x = g.barre(k);
+  var z = {a:k, d:k, k:i, hi:x.h, lo:x.l, dem:up, typ:'OB', t:-1, f:-1, u:false, x:0, ob:true};
+  C.Z.push(z); C.act.push(z);
+}
+
+// Calcul de toutes les unites retenues, au budget de l'image partage. Une seule unite : son etat ;
+// plusieurs : {pret, attente, etats}.
 function calcul(g0, r){
-  var U = Math.round(+r.unite) || 0, g = U > 0 && typeof g0.tf === 'number' && U < g0.tf ? serieUnite(g0, U) || g0 : g0;
-  var n = g.n | 0, tf = dureeTf(g.tf);
+  var L = unites(g0, r), t0 = maintenant(), out = [], vus = {};
+  for(var q = 0; q < L.length; q++){
+    var g = L[q] > 0 ? serieUnite(g0, L[q]) || g0 : g0, u = g === g0 ? 0 : L[q];
+    if(vus[u]) continue;
+    vus[u] = 1;
+    C = ETATS[u] || null;
+    lire(g0, g, r, t0);
+    C.U = u; ETATS[u] = C; out.push(C);
+  }
+  for(var k in ETATS) if(!vus[k]) delete ETATS[k];
+  if(out.length === 1) return out[0];
+  return {pret:out.every(function(e){ return e.pret; }), attente:out.some(function(e){ return e.attente; }), etats:out};
+}
+function lire(g0, g, r, t0){
+  var n = g.n | 0, tf = dureeTf(g.tf), ob = r.methode === 'lux', SW = Math.max(1, Math.round(+r.swing) || 10);
   var A = Math.max(1, Math.round(+r.atr) || 14), K = +r.depart || 1.5, Q = (+r.corps || 60) / 100, M = Math.max(1, Math.round(+r.baseMax) || 5);
-  var J = Math.max(1, Math.round(+r.jambe) || 3), N = Math.max(1, Math.round(+r.clotures) || 2), sig = [g.sym, g.tf, g.seance, A, K, Q, M, J, N].join('|');
+  var J = Math.max(1, Math.round(+r.jambe) || 3), N = Math.max(1, Math.round(+r.clotures) || 2);
+  var sig = [g.sym, g.tf, g.seance].concat(ob ? ['ob', SW] : [A, K, Q, M, J, N]).join('|');
   if(!C || C.sig !== sig || n - 1 < C.k || (C.k > 0 && cleBarre(g.barre(C.k - 1)) !== C.der)) neuf(sig);
-  var t0 = maintenant(), Td = {}, s0 = C.k, i;
+  var Td = {}, s0 = C.k, i;
   C.attente = false;
   for(i = C.k; i < n - 1; i++){
     if(i > s0 && !(i & 31) && maintenant() - t0 > BUDGET_MS) break;
@@ -297,15 +369,14 @@ function calcul(g0, r){
     var trou = !b || b._trou || !(isFinite(b.o) && isFinite(b.h) && isFinite(b.l) && isFinite(b.c));
     var saut = !trou && p && !p._trou ? sautEntre(g, p, b, tf, Td) : false;
     if(saut === null){ C.attente = true; break; }
-    if(trou || saut){ fermer(i - 1); C.seg = trou ? i + 1 : i; }
+    if(trou || saut){ fermer(i - 1); C.seg = trou ? i + 1 : i; C.sw = {os:0}; }
     C.P[i + 1] = C.P[i] + (trou ? 0 : b.h - b.l);
-    if(!trou){ vie(b, i, N); detecte(g, i, A, K, Q, M, J); }
+    if(!trou){ vie(b, i, N); if(ob) swings(g, i, SW); else detecte(g, i, A, K, Q, M, J); }
     C.k = i + 1; C.der = cleBarre(b);
   }
   C.pret = C.k >= n - 1;
   C.V = g === g0 ? null : g;
   if(!C.pret && !C.attente) redessiner();
-  return C;
 }
 
 HFQExt.etude({
@@ -315,7 +386,9 @@ HFQExt.etude({
   desc:DESC,
   graphes:['bougies'],
   reglages:[
-    {k:'unite',    label:'Unité de détection',                 type:'select', defaut:45, options:[[0, 'Graphe'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 h'], [120, '2 h']]},
+    {k:'methode',  label:'Méthode',                            type:'select', defaut:'base', options:[['base', 'Base + départ'], ['lux', 'Blocs d\'ordres (LuxAlgo)']]},
+    {k:'unite',    label:'Unité de détection',                 type:'select', defaut:'auto', options:[['auto', 'Auto (rapport au graphe)'], ['multi', 'Plusieurs unités'], [0, 'Graphe'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 h'], [120, '2 h']]},
+    {k:'swing',    label:'Longueur de swing (blocs d\'ordres)', type:'number', defaut:10, min:2, max:50, pas:1},
     {k:'atr',      label:'Période du range moyen',             type:'number', defaut:14, min:2, max:200, pas:1},
     {k:'depart',   label:'Départ minimal (× range moyen)',     type:'number', defaut:1.5, min:0.5, max:10, pas:0.1},
     {k:'corps',    label:'Corps de base maximal (% du range)', type:'number', defaut:60, min:10, max:90, pas:5},
@@ -332,52 +405,58 @@ HFQExt.etude({
     {k:'legende',  label:'Légende',                            type:'check',  defaut:true}
   ],
   calcul:calcul,
+  outils:{uniteAuto:uniteAuto, unites:unites},
 
   // Un chemin par couleur et opacite : partie fraiche de la base au premier
   // test, partie testee ensuite, jusqu'a la fin de la zone ou au bord droit.
   dessine:function(g, r){
-    var S = calcul(g, r), F = g.cadre, e = g.echelle || 1, c = g.ctx;
-    // Unite de detection : indices des barres de U minutes ramenes aux bougies du graphe, memorises
-    // tant que le graphe et la serie ne changent pas.
-    var V = S.V, M = S.M && S.M.V === V && S.M.n === g.n && S.M.der === cleBarre(g.barre((g.n | 0) - 1)) ? S.M
-      : (S.M = {V:V, n:g.n, der:cleBarre(g.barre((g.n | 0) - 1)), i:{}});
-    var ix = !V ? function(i){ return i; } : function(i){
-      if(i < 0) return i;
-      if(M.i[i] === undefined){ var b = V.barre(i); M.i[i] = b ? Math.max(0, indexDe(g, dateDe(b), +b.m)) : 0; }
-      return M.i[i];
-    };
-    var leg = S.attente ? 'masqué : lecture des trous en cours' : !S.pret ? 'calcul en cours' : '';
+    var R = calcul(g, r), F = g.cadre, e = g.echelle || 1, c = g.ctx;
+    var leg = R.attente ? 'masqué : lecture des trous en cours' : !R.pret ? 'calcul en cours' : '';
     if(r.legende && leg) g.texte(F.gauche + 10 * e, F.bas - 24 * e, tr(leg), {couleur:'#8a929c', taille:10});
-    if(!S.pret || !c) return;
+    if(!R.pret || !c) return;
     var prem = g.premiere | 0, der = g.derniere | 0, op = +r.op, opT = +r.opTeste;
-    var L = {dF:[], dT:[], oF:[], oT:[]}, noms = [], z, j;
-    for(j = 0; j < S.Z.length; j++){
-      z = S.Z[j];
-      var za = ix(z.a), zf = ix(z.f), zt = ix(z.t);
-      if(za > der || (zf >= 0 && (zf < prem || !r.cassees))) continue;
-      var yh = g.y(z.hi), yb = g.y(z.lo);
-      if(yb < F.haut || yh > F.bas) continue;
-      var xa = g.x(za), x0 = Math.max(F.gauche, xa), xe = zf >= 0 ? Math.min(g.x(zf), F.droite) : F.droite;
-      var xt = zt >= 0 ? Math.min(Math.max(g.x(zt), x0), xe) : xe, h = Math.max(1, yb - yh), k = z.dem ? 'd' : 'o';
-      if(xt > x0) L[k + 'F'].push(x0, yh, xt - x0, h);
-      if(xe > xt) L[k + 'T'].push(xt, yh, xe - xt, h);
-      if(r.noms && xa >= F.gauche && h >= 9 * e) noms.push([xa + 2 * e, yh + 1 * e, z.typ, k]);
-      if(r.axe && zf < 0 && g.etiquette) etiqAxe(g, z.dem ? z.hi : z.lo, {couleur:z.dem ? r.demandeC : r.offreC, texte:tr(z.dem ? 'Zone de demande' : 'Zone d\'offre')});
+    var ET = R.etats || [R], multi = ET.length > 1, L = {}, noms = [], z, j, q;
+    // Plusieurs unites : les plus grandes d'abord, les plus fines par-dessus et plus pales, unite dans l'etiquette.
+    ET = ET.slice().sort(function(a, b){ return (b.U || 1e9) - (a.U || 1e9); });
+    for(q = 0; q < ET.length; q++){
+      var S = ET[q], f = multi ? [1, 0.75, 0.55][q] || 0.55 : 1, nu = multi ? ' ' + nomUnite(S.U || dureeTf(g.tf)) : '';
+      // Unite de detection : indices des barres de U minutes ramenes aux bougies du graphe, memorises
+      // tant que le graphe et la serie ne changent pas.
+      var V = S.V, M = S.M && S.M.V === V && S.M.n === g.n && S.M.der === cleBarre(g.barre((g.n | 0) - 1)) ? S.M
+        : (S.M = {V:V, n:g.n, der:cleBarre(g.barre((g.n | 0) - 1)), i:{}});
+      var ix = !V ? function(i){ return i; } : (function(V, M){ return function(i){
+        if(i < 0) return i;
+        if(M.i[i] === undefined){ var b = V.barre(i); M.i[i] = b ? Math.max(0, indexDe(g, dateDe(b), +b.m)) : 0; }
+        return M.i[i];
+      }; })(V, M);
+      for(j = 0; j < S.Z.length; j++){
+        z = S.Z[j];
+        var za = ix(z.a), zf = ix(z.f), zt = ix(z.t);
+        if(za > der || (zf >= 0 && (zf < prem || !r.cassees))) continue;
+        var yh = g.y(z.hi), yb = g.y(z.lo);
+        if(yb < F.haut || yh > F.bas) continue;
+        var xa = g.x(za), x0 = Math.max(F.gauche, xa), xe = zf >= 0 ? Math.min(g.x(zf), F.droite) : F.droite;
+        var xt = zt >= 0 ? Math.min(Math.max(g.x(zt), x0), xe) : xe, h = Math.max(1, yb - yh), k = (z.dem ? 'd' : 'o') + q;
+        if(xt > x0) (L[k + 'F'] || (L[k + 'F'] = {c:z.dem ? r.demandeC : r.offreC, o:op * f, R:[]})).R.push(x0, yh, xt - x0, h);
+        if(xe > xt) (L[k + 'T'] || (L[k + 'T'] = {c:z.dem ? r.demandeC : r.offreC, o:opT * f, R:[]})).R.push(xt, yh, xe - xt, h);
+        if(r.noms && xa >= F.gauche && h >= 9 * e) noms.push([xa + 2 * e, yh + 1 * e, z.typ + nu, z.dem]);
+        if(r.axe && zf < 0 && g.etiquette) etiqAxe(g, z.dem ? z.hi : z.lo, {couleur:z.dem ? r.demandeC : r.offreC, texte:tr(z.dem ? 'Zone de demande' : 'Zone d\'offre') + nu});
+      }
     }
     c.save();
     try{
-      [['dF', r.demandeC, op], ['dT', r.demandeC, opT], ['oF', r.offreC, op], ['oT', r.offreC, opT]].forEach(function(s){
-        var R = L[s[0]];
-        if(!R.length || !(s[2] > 0)) return;
-        c.fillStyle = s[1]; c.globalAlpha = Math.min(1, s[2]);
+      for(var cle in L){
+        var P = L[cle], Q = P.R;
+        if(!Q.length || !(P.o > 0)) continue;
+        c.fillStyle = P.c; c.globalAlpha = Math.min(1, P.o);
         c.beginPath();
-        for(var q = 0; q < R.length; q += 4) c.rect(R[q], R[q + 1], R[q + 2], R[q + 3]);
+        for(var w = 0; w < Q.length; w += 4) c.rect(Q[w], Q[w + 1], Q[w + 2], Q[w + 3]);
         c.fill();
-      });
+      }
     }catch(_){}
     c.restore();
     for(j = 0; j < noms.length; j++)
-      g.texte(noms[j][0], noms[j][1], noms[j][2], {couleur:noms[j][3] === 'd' ? r.demandeC : r.offreC, taille:9, base:'top'});
+      g.texte(noms[j][0], noms[j][1], noms[j][2], {couleur:noms[j][3] ? r.demandeC : r.offreC, taille:9, base:'top'});
   }
 });
 
