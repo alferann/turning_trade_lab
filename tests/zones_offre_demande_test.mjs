@@ -256,7 +256,7 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   const T = frais({ RAW_SESS: SESS }), G2 = g(H2, { tf: 120 });
   assert.deepEqual(net(tout(T, G2).Z), vue, 'graphe 2H : zones de 45 min');
   assert.equal(tout(frais({ RAW_SESS: SESS }), G2, avec({ unite: 0 })).Z.length, net(tout(frais(), G2, avec({ unite: 0 })).Z).length, 'unité « Graphe » : bougies du graphe');
-  assert.deepEqual(net(tout(frais({ RAW_SESS: SESS }), g(M45, { tf: 30 })).Z), net(tout(frais(), g(M45, { tf: 30 })).Z), 'unité plus grande que le graphe : bougies du graphe');
+  assert.deepEqual(net(tout(frais({ RAW_SESS: SESS }), g(M45, { tf: 30 }), avec({ unite: 45 })).Z), net(tout(frais(), g(M45, { tf: 30 })).Z), 'unité plus grande que le graphe : bougies du graphe');
   // Drawing: each zone starts at the 2H candle holding its first base bar.
   const fills = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { fills.push(x); }, fill() {} };
   T.dessine(g(H2, { tf: 120, ctx }), avec({ cassees: true }));
@@ -271,6 +271,63 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   }
   V.at(-1).bars = SESS.at(-1).bars;
   assert.deepEqual(net(tout(L, G2).Z), vue, 'séance du direct minute par minute');
+}
+
+// 9. Automatic timeframe: about 3/8 of the chart's, the nearest usual one (45 min on 2H, 20 on 1H, 90 on 4H,
+// none below a 5-minute chart); several timeframes: the automatic one, two steps finer, and the chart.
+{
+  const { uniteAuto, unites } = E.outils;
+  assert.deepEqual([240, 120, 60, 30, 15, 5, 1].map(uniteAuto), [90, 45, 20, 10, 5, 0, 0], 'unité auto');
+  assert.deepEqual(Array.from(unites({ tf: 120 }, { unite: 'multi' })), [20, 45, 0], 'plusieurs unités en 2H');
+  assert.deepEqual(Array.from(unites({ tf: 5 }, { unite: 'multi' })), [0], 'plusieurs unités sous 5 min : le graphe');
+  assert.deepEqual(Array.from(unites({ tf: '1000t' }, { unite: 'auto' })), [0], 'ticks : le graphe');
+  const SESS = R.map((s, k) => ({ date: JOURS[k], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const k = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== k) out.push({ _date: s.date, m: k, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const seul = U => net(tout(frais(), g(agr(SESS, U), { tf: U }), avec({ unite: 0 })).Z);
+  assert.deepEqual(net(tout(frais({ RAW_SESS: SESS }), g(agr(SESS, 60), { tf: 60 })).Z), seul(20), 'graphe 1H : 20 min');
+  const T = frais({ RAW_SESS: SESS }), G2 = g(agr(SESS, 120), { tf: 120 }), P = tout(T, G2, avec({ unite: 'multi' }));
+  assert.deepEqual(Array.from(P.etats, e => e.U), [20, 45, 0], 'trois unités');
+  assert.deepEqual(Array.from(P.etats, e => net(e.Z)), [seul(20), seul(45), seul(120)], 'chaque unité comme seule');
+  const textes = [], ctx = { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} };
+  T.dessine(g(agr(SESS, 120), { tf: 120, ctx, y: v => -v * 20, texte: (x, y, t) => textes.push(t) }), avec({ unite: 'multi' }));
+  assert.ok(['20m', '45m', '2h'].every(u => textes.some(t => t.endsWith(' ' + u))), 'unité dans l\'étiquette');
+}
+
+// 10. Order blocks (LuxAlgo's Order Blocks & Breaker Blocks rules, no breakers): a swing high is bar
+// i - L above the L bars after it (lows mirrored), highs and lows alternating; on the first close above
+// the last swing high, the block is the bar with the lowest low between the swing and the break bar
+// (earliest on ties), its whole range; ended when a body goes beyond its far edge.
+{
+  const obRef = (B, L) => {
+    const Z = []; let sh = null, sl = null, os = 0;
+    const bloc = (s, i, up) => { let k = s + 1 < i ? i - 1 : s;
+      for (let j = k; j > s; j--) if (up ? B[j].l <= B[k].l : B[j].h >= B[k].h) k = j;
+      Z.push({ a: k, d: k, k: i, hi: B[k].h, lo: B[k].l, dem: up, typ: 'OB', t: -1, f: -1, u: false }); };
+    for (let i = 0; i < B.length - 1; i++) {
+      const b = B[i];
+      for (const z of Z) if (z.f < 0 && z.k < i) {
+        if (z.dem ? Math.min(b.o, b.c) < z.lo : Math.max(b.o, b.c) > z.hi) { z.f = i; continue; }
+        if (z.t < 0 && (z.dem ? b.l <= z.hi : b.h >= z.lo)) z.t = i;
+      }
+      if (i >= L) { const p = B[i - L], s = B.slice(i - L + 1, i + 1);
+        if (s.every(q => q.h < p.h) && os !== 1) { os = 1; sh = { i: i - L, p: p.h, x: false }; }
+        else if (s.every(q => q.l > p.l) && os !== -1) { os = -1; sl = { i: i - L, p: p.l, x: false }; } }
+      if (sh && !sh.x && b.c > sh.p) { sh.x = true; bloc(sh.i, i, true); }
+      if (sl && !sl.x && b.c < sl.p) { sl.x = true; bloc(sl.i, i, false); }
+    }
+    return Z;
+  };
+  for (const L of [10, 4]) {
+    const Z = zones(bars, avec({ methode: 'lux', swing: L }));
+    assert.deepEqual(Z, obRef(bars, L), 'blocs d\'ordres, swing ' + L);
+    assert.ok(Z.some(z => z.dem) && Z.some(z => !z.dem) && Z.some(z => z.f >= 0), 'blocs haussiers, baissiers, invalidés');
+  }
+  // Same incremental reading as base + departure: bar by bar equals one pass.
+  const T = frais(), K = N - 400, B = bars.slice(0, K);
+  tout(T, g(B), avec({ methode: 'lux' }));
+  for (let k = K; k < N; k++) { B.push(bars[k]); T.calcul(g(B), avec({ methode: 'lux' })); }
+  assert.deepEqual(net(tout(T, g(B), avec({ methode: 'lux' })).Z), obRef(bars, 10), 'blocs d\'ordres barre par barre');
 }
 
 // 7. Cost: cold pass over six times the archive, never three frames over 8 ms in a row, then warm
