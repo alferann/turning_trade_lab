@@ -52,6 +52,8 @@ Ce que ça change pour la décision : une divergence confirmée au niveau où vo
 
 Le volet CVD dessine le delta cumulé en chandeliers, un par barre, du cumul d'ouverture au cumul de clôture, avec l'axe zéro. La mèche montre le plus haut et le plus bas atteints par le cumul pendant la barre. Seule la tape (les exécutions une à une) donne cet ordre, et TT ne la fournit que pour la séance affichée, en direct ou rejouée. Une barre n'a donc de mèche que si sa tape redonne exactement son delta : les séances précédentes, ou une barre où la tape commence ou s'interrompt, gardent le corps seul. Au chargement d'une séance chargée, les mèches apparaissent en quelques images.
 
+L'échelle du volet se cale d'elle-même sur les bougies du CVD visibles à l'écran : leur plus bas en bas du volet, leur plus haut en haut, avec une petite marge. L'axe zéro n'apparaît que s'il tombe dans cette plage, et un signal dont le premier pivot est hors écran ne change pas l'échelle.
+
 **Données manquantes : comme le CVD de Turning Trade.** Quand des données manquent dans une séance (TT fermé, coupure, barre de comblement, barre sans delta, trou de plus de 10 minutes au-delà de la durée d'une barre sur les graphes en minutes ; sur les graphes en ticks, en volume ou en range, les trous que Turning Trade connaît), le CVD continue : le cumul se poursuit sur les barres qui ont un delta, la zone du trou est grisée dans le volet et la légende « données manquantes » s'affiche en haut à gauche, sur le prix et dans le volet. Une barre sans niveaux prend son delta des volumes acheteur et vendeur de l'archive minute, comme TT. Après un trou, le niveau du CVD est décalé du delta manquant : aucune divergence ne relie deux pivots de part et d'autre d'un trou, et une séance prise en cours est cumulée depuis sa première barre.
 
 ## Configurer
@@ -163,6 +165,8 @@ What it changes for a decision: a confirmed divergence at a level where you alre
 - **Desktop notification** for each forming and each confirmed divergence of the session.
 
 The CVD pane draws cumulative delta as candles, one per bar, from the opening to the closing total, with the zero axis. The wick shows the highest and lowest total reached during the bar. Only the tape (trades one by one) gives that order, and TT only serves it for the displayed session, live or replayed. A bar therefore gets a wick only if its tape gives back exactly its delta: earlier sessions, or a bar where the tape starts or breaks off, keep the body alone. When a busy session loads, wicks appear within a few frames.
+
+The pane's scale fits itself to the CVD candles visible on screen: their lowest at the bottom of the pane, their highest at the top, with a small margin. The zero axis only shows when it falls within that range, and a signal whose first pivot is off screen does not change the scale.
 
 **Missing data: like Turning Trade's CVD.** When data is missing inside a session (TT closed, outage, filler bar, bar without delta, hole of more than 10 minutes beyond a bar's duration on minute charts; on tick, volume or range charts, the holes Turning Trade knows), the CVD carries on: the sum goes on over the bars that have a delta, the hole is shaded in the pane and the "missing data" caption shows at the top left, on price and in the pane. A bar without levels takes its delta from the minute archive's buy and sell volumes, as TT does. After a hole, the CVD level is off by the missing delta: no divergence links two pivots across a hole, and a session joined late is summed from its first bar.
 

@@ -349,7 +349,8 @@ function tapeReelle(sym, date) {
     const t = rec.find(x => x.k === 'trait' && x.o.couleur === rl.ccvd);
     return { cv: Object.fromEntries(t ? t.p.filter(p => isFinite(p[0])) : []), txt: rec.filter(x => x.k === 'texte').map(x => x.s) };
   };
-  const egal = (V, A, m) => { const k = Object.keys(V.cv); assert.ok(k.length > 50 && k.every(i => V.cv[i] === A[i]), m + ' : ' + k.find(i => V.cv[i] !== A[i])); };
+  // ponytail: 20 bars at least; the second session may end before 17:00 ET (16:57 on 2026-12-07), leaving 31 bars after 13:25.
+  const egal = (V, A, m) => { const k = Object.keys(V.cv); assert.ok(k.length > 20 && k.every(i => V.cv[i] === A[i]), m + ' : ' + k.find(i => V.cv[i] !== A[i])); };
   // Screen from 13:50 ET, its lead from 08:50: still from 09:30, or from 18:00 with the ETH anchor.
   for (const anc of ['rth', 'eth']) {
     const V = volet(B, a1300, anc);
@@ -490,6 +491,32 @@ function tapeReelle(sym, date) {
     assert.ok(m.idx.includes(60) && m.legende && !a.legende, 'minutes : un écart de 99 min reste un trou');
     ({ prix, cvd } = charger()); surch = {};
   }
+}
+
+// Pane scale. hfq-ext.js scales an `auto` pane on the min and max of every value that went through
+// g.y in the frame, plus 6 %: only the visible CVD candles (bodies and wicks) may feed it. The zero
+// axis and the signals, whose first pivot can be off screen, go through the same projection without
+// feeding it (2026-12-09: the zero, drawn twice, squashed the curve as soon as the CVD moved away).
+{
+  ({ prix, cvd } = charger()); surch = {};
+  const ctx = { save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, rect() {}, fillRect() {}, setLineDash() {}, arc() {}, closePath() {}, fillText() {}, measureText: () => ({ width: 10 }) };
+  assert.ok(!cvd.sousGraphe.lignes, 'pas de ligne fixe tracée par hfq-ext.js');
+  let essais = 0;
+  for (let prem = N - 120; prem > 300 && essais < 3; prem -= 700) {
+    let rec = [], vus = [];
+    demandes = 1;
+    for (let k = 0; demandes && k < 50; k++) {
+      demandes = 0; rec = []; vus = [];
+      cvd.dessine(Object.assign(g(bars, prem, N - 1, rec), { ctx, min: -1e7, max: 1e7, y: v => (vus.push(v), v) }), Object.assign(defaut(cvd), { style: 'ligne' }));
+    }
+    const ligne = rec.find(x => x.k === 'trait' && x.o.couleur === defaut(cvd).ccvd).p.filter(p => isFinite(p[0])).map(p => p[1]);
+    const lo = Math.min(...ligne), hi = Math.max(...ligne);
+    if (lo <= 0 && hi >= 0) continue;
+    essais++;
+    assert.deepEqual([Math.min(...vus), Math.max(...vus)], [lo, hi], 'échelle du volet sur le CVD visible seul, écran à ' + prem);
+    assert.ok(rec.some(x => x.k === 'trait' && x.o.couleur !== defaut(cvd).ccvd), 'signaux tracés dans le volet, écran à ' + prem);
+  }
+  assert.ok(essais > 0, 'au moins un écran où le CVD reste loin de zéro');
 }
 
 const parType = {}; for (const s of conf) parType[s.t + s.n] = (parType[s.t + s.n] || 0) + 1;
