@@ -33,9 +33,9 @@ const net = Z => Array.from(Z, z => Object.fromEntries(CHAMPS.map(k => [k, z[k]]
 const tout = (T, G, r = defaut) => { let C; for (let k = 0; k < 1e4 && !(C = T.calcul(G, r)).pret && !C.attente; k++); return C; };
 
 // 1. Hand-made series: 20 bars of range 1, a drop (leg-in), two base candles, a rally departure.
-// Single-candle departure and bodies up to 50 % for a base, as first written.
+// Single-candle departure, bodies up to 50 % for a base and a break on one close, as first written.
 {
-  const un = avec({ corps: 50, jambe: 1 });
+  const un = avec({ corps: 50, jambe: 1, clotures: 1 });
   const bar = (o, h, l, c, m) => ({ _date: '2026-11-05', m, o, h, l, c });
   const B = [];
   for (let k = 0; k < 20; k++) B.push(bar(100, 100.5, 99.5, 100.25, k));
@@ -54,11 +54,11 @@ const tout = (T, G, r = defaut) => { let C; for (let k = 0; k < 1e4 && !(C = T.c
   assert.deepEqual(net(tout(frais(), g(miroir), un).Z), [{ a: 21, d: 23, k: 23, hi: -97.75, lo: -98.5, dem: false, typ: 'RBD', t: 25, f: 26, u: false }], 'RBD en miroir');
   // Rejections: base longer than baseMax, departure too small, departure not out of the base,
   // base touching the start of the data (its beginning is unknown).
-  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, baseMax: 1 })).Z.length, 0, 'base trop longue');
-  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, depart: 4 })).Z.length, 0, 'départ trop petit');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, clotures: 1, baseMax: 1 })).Z.length, 0, 'base trop longue');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, clotures: 1, depart: 4 })).Z.length, 0, 'départ trop petit');
   const dedans = B.map((b, i) => i === 23 ? Object.assign({}, b, { h: 98.75, c: 98.7, l: 95 }) : b);
   assert.equal(tout(frais(), g(dedans), un).Z.length, 0, 'départ qui ne sort pas de la base');
-  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, atr: 24 })).Z.length, 0, 'range moyen incomplet');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, clotures: 1, atr: 24 })).Z.length, 0, 'range moyen incomplet');
   // Filler bars right after the base: no zone, nothing across.
   const tr = B.map((b, i) => i === 10 ? Object.assign({}, b, { _trou: true }) : b);
   assert.equal(tout(frais(), g(tr), un).Z.length, 0, 'range moyen à travers un comblement');
@@ -70,6 +70,17 @@ const tout = (T, G, r = defaut) => { let C; for (let k = 0; k < 1e4 && !(C = T.c
   const J = B.slice(0, 23).concat([bar(98.25, 99.75, 98.25, 99.5, 23), bar(99.5, 101.25, 99.5, 101, 24), bar(101, 101.25, 100.5, 101, 25), bar(101, 101.5, 100.75, 101.25, 26)]);
   assert.deepEqual(net(tout(frais(), g(J)).Z), [{ a: 21, d: 23, k: 24, hi: 98.5, lo: 97.75, dem: true, typ: 'DBR', t: -1, f: -1, u: false }], 'jambe de deux bougies');
   assert.equal(tout(frais(), g(J), avec({ jambe: 1 })).Z.length, 0, 'jambe d\'une bougie : rien');
+  // Break on two closes in a row (default): one close below then back inside does not break; a second
+  // close below in a row does, at that bar.
+  const deux = avec({ corps: 50, jambe: 1 });
+  const retour = B.slice(0, 27).concat([bar(97.5, 98.5, 97.25, 98.25, 27), bar(98.25, 98.5, 98, 98.25, 28)]);
+  assert.deepEqual(net(tout(frais(), g(retour), deux).Z)[0].f, -1, 'une clôture dessous puis retour : pas cassée');
+  const suite = B.slice(0, 27).concat([bar(97.5, 97.75, 97, 97.25, 27), bar(97.25, 97.5, 97, 97.25, 28)]);
+  assert.deepEqual(net(tout(frais(), g(suite), deux).Z)[0].f, 27, 'deux clôtures dessous : cassée à la seconde');
+  // An opening gap belongs to the candle that makes it: a small-bodied candle gapping away from the
+  // base is a departure, not a base candle.
+  const gap = B.slice(0, 23).concat([bar(100.5, 101.75, 100.25, 101, 23), bar(101, 101.25, 100.5, 101, 24), bar(101, 101.5, 100.75, 101.25, 25)]);
+  assert.deepEqual(net(tout(frais(), g(gap), un).Z).map(z => [z.a, z.d, z.k]), [[21, 23, 23]], 'gap d\'ouverture : départ');
 }
 
 // Real ES sessions (18:00 to 17:00 ET, no hole over 10 minutes), redated on business days from
@@ -86,14 +97,16 @@ const N = bars.length;
 // Brute force over one stretch of data without a gap: closed bars only, zones still running at the
 // end of a stretch cut by a gap end there (u).
 function ref(B, r, off, coupe) {
-  const A = r.atr, K = r.depart, Q = r.corps / 100, M = r.baseMax, L = r.jambe, Z = [];
-  const base = x => Math.abs(x.c - x.o) <= Q * (x.h - x.l), n = B.length;
+  const A = r.atr, K = r.depart, Q = r.corps / 100, M = r.baseMax, L = r.jambe, N = r.clotures, Z = [];
+  // A candle seen from the previous close: an opening gap is part of its body and range.
+  const vraie = j => j > 0 ? { o: B[j - 1].c, h: Math.max(B[j].h, B[j - 1].c), l: Math.min(B[j].l, B[j - 1].c), c: B[j].c } : B[j];
+  const base = j => { const x = vraie(j); return Math.abs(x.c - x.o) <= Q * (x.h - x.l); }, n = B.length;
   for (let k = A; k < n; k++) {
-    const bk = B[k], up = bk.c > bk.o;
+    const bk = vraie(k), up = bk.c > bk.o;
     for (let s = k; s > k - L && s >= A; s--) {
-      const x = B[s];
-      if (!(x.h - x.l > 0) || base(x) || (x.c > x.o) !== up) break;
-      let a = s; while (a > 0 && s - a <= M && base(B[a - 1])) a--;
+      const x = vraie(s);
+      if (!(x.h - x.l > 0) || base(s) || (x.c > x.o) !== up) break;
+      let a = s; while (a > 0 && s - a <= M && base(a - 1)) a--;
       if (a === s || s - a > M || a === 0) continue;
       const bs = B.slice(a, s);
       const hi = Math.max(...bs.map(y => y.h)), lo = Math.min(...bs.map(y => y.l));
@@ -102,9 +115,9 @@ function ref(B, r, off, coupe) {
       if (ecart(bk.c) < seuil || B.slice(s, k).some(y => ecart(y.c) >= seuil)) continue;
       const z = { a: a + off, d: s + off, k: k + off, hi: up ? Math.max(...bs.map(y => Math.max(y.o, y.c))) : hi, lo: up ? lo : Math.min(...bs.map(y => Math.min(y.o, y.c))),
         dem: up, typ: (B[a - 1].c > B[a - 1].o ? 'R' : 'D') + 'B' + (up ? 'R' : 'D'), t: -1, f: -1, u: false };
-      for (let j = k + 1; j < n; j++) {
+      for (let j = k + 1, x = 0; j < n; j++) {
         const y = B[j];
-        if (up ? y.c < z.lo : y.c > z.hi) { z.f = j + off; break; }
+        if (up ? y.c < z.lo : y.c > z.hi) { if (++x >= N) { z.f = j + off; break; } } else x = 0;
         if (z.t < 0 && (up ? y.l <= z.hi : y.h >= z.lo)) z.t = j + off;
       }
       if (z.f < 0 && coupe) { z.f = n - 1 + off; z.u = true; }
@@ -228,6 +241,36 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   fills.length = 0;
   frais().dessine(G, defaut);
   assert.equal(fills.length, 0, 'rien avant la fin du calcul');
+}
+
+// 8. Detection timeframe: on a 2H chart with the minute sessions of the page (RAW_SESS), zones are found on
+// 45-minute bars, the same as on a 45-minute chart, and drawn from the 2H candle holding their base. The
+// live session growing minute by minute gives the same zones as a fresh compute.
+{
+  const SESS = R.map((s, k) => ({ date: JOURS[k], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const k = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== k) out.push({ _date: s.date, m: k, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const H2 = agr(SESS, 120), M45 = agr(SESS, 45);
+  const vue = net(tout(frais(), g(M45, { tf: 45 }), avec({ unite: 0 })).Z);
+  assert.ok(vue.length > 0, 'des zones en 45 min');
+  const T = frais({ RAW_SESS: SESS }), G2 = g(H2, { tf: 120 });
+  assert.deepEqual(net(tout(T, G2).Z), vue, 'graphe 2H : zones de 45 min');
+  assert.equal(tout(frais({ RAW_SESS: SESS }), G2, avec({ unite: 0 })).Z.length, net(tout(frais(), G2, avec({ unite: 0 })).Z).length, 'unité « Graphe » : bougies du graphe');
+  assert.deepEqual(net(tout(frais({ RAW_SESS: SESS }), g(M45, { tf: 30 })).Z), net(tout(frais(), g(M45, { tf: 30 })).Z), 'unité plus grande que le graphe : bougies du graphe');
+  // Drawing: each zone starts at the 2H candle holding its first base bar.
+  const fills = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { fills.push(x); }, fill() {} };
+  T.dessine(g(H2, { tf: 120, ctx }), avec({ cassees: true }));
+  const deb = vue.map(z => H2.findLastIndex(b => b._date < M45[z.a]._date || (b._date === M45[z.a]._date && b.m <= M45[z.a].m)));
+  assert.ok(deb.every(i => fills.includes(i)), 'zones posées sur la bougie 2H de leur base');
+  // Live: the last session grows minute by minute, the chart's last 2H candle with it.
+  const V = SESS.map((s, k) => k < SESS.length - 1 ? s : { date: s.date, bars: s.bars.slice(0, 600) });
+  const L = frais({ RAW_SESS: V });
+  for (let m = 600; m < SESS.at(-1).bars.length; m += 7) {
+    V.at(-1).bars = SESS.at(-1).bars.slice(0, m);
+    L.calcul(g(agr(V, 120), { tf: 120 }), defaut);
+  }
+  V.at(-1).bars = SESS.at(-1).bars;
+  assert.deepEqual(net(tout(L, G2).Z), vue, 'séance du direct minute par minute');
 }
 
 // 7. Cost: cold pass over six times the archive, never three frames over 8 ms in a row, then warm
