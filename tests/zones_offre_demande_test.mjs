@@ -1,0 +1,351 @@
+// Self-check for extensions/zones_offre_demande.js: base + departure supply and demand zones on a
+// hand-made series (bounds, pattern type, test, break, rejections, supply as the mirror of demand, a
+// departure leg of two candles),
+// then on real ES bars baked by Turning Trade against a brute force, bar-by-bar growth with a live
+// bar, history inserted in the middle, missing data (filler bars, 20 minutes missing, missing
+// business day, session cut or joined late, the CME's early closes, TT's holes on tick charts), drawing
+// and cost.
+// Run: node tests/zones_offre_demande_test.mjs   (from the repo root; TT_DATA overrides the data folder)
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+
+const RACINE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const SRC = fs.readFileSync(path.join(RACINE, 'extensions/zones_offre_demande.js'), 'utf8');
+const DB = path.join(process.env.TT_DATA || path.join(process.env.HOME, '.local/share/TurningTrade'), '_footprint_db_rec_ES.json');
+
+function frais(extra = {}) {
+  const defs = [];
+  const ctx = Object.assign({ HFQExt: { etude(d) { defs.push(d); return true; }, redessiner() {} }, performance, console, setTimeout, Promise }, extra);
+  vm.runInContext(SRC, vm.createContext(ctx));
+  return Object.assign(defs[0], { ctx });
+}
+const E = frais();
+assert.equal(E.id, 'zones-offre-demande', 'id stable');
+const defaut = Object.fromEntries(E.reglages.map(x => [x.k, x.defaut]));
+const avec = o => Object.assign({}, defaut, o);
+const g = (B, extra = {}) => Object.assign({ n: B.length, premiere: 0, derniere: B.length - 1, tick: 0.25, seance: 'eth', sym: 'ES', tf: 1, echelle: 1,
+  cadre: { gauche: 0, droite: 1e6, haut: -1e9, bas: 1e9 }, barre: i => B[i] || null, x: i => i, y: v => v, texte() {} }, extra);
+const CHAMPS = ['a', 'd', 'k', 'hi', 'lo', 'dem', 'typ', 't', 'f', 'u'];
+const net = Z => Array.from(Z, z => Object.fromEntries(CHAMPS.map(k => [k, z[k]])));
+// Whole computation in one go (no frame budget in the way).
+const tout = (T, G, r = defaut) => { let C; for (let k = 0; k < 1e4 && !(C = T.calcul(G, r)).pret && !C.attente; k++); return C; };
+
+// 1. Hand-made series: 20 bars of range 1, a drop (leg-in), two base candles, a rally departure.
+// Single-candle departure, bodies up to 50 % for a base and a break on one close, as first written.
+{
+  const un = avec({ corps: 50, jambe: 1, clotures: 1 });
+  const bar = (o, h, l, c, m) => ({ _date: '2026-11-05', m, o, h, l, c });
+  const B = [];
+  for (let k = 0; k < 20; k++) B.push(bar(100, 100.5, 99.5, 100.25, k));
+  B.push(bar(100, 100.25, 98, 98.25, 20));        // leg-in: drop
+  B.push(bar(98.25, 98.75, 97.75, 98.5, 21));     // base: body 0.25 / range 1
+  B.push(bar(98.5, 98.75, 98, 98.25, 22));        // base: body 0.25 / range 0.75
+  B.push(bar(98.25, 101.5, 98.25, 101.25, 23));   // departure: range 3.25 > 1.5 x ~1, close above the base high
+  B.push(bar(101, 101.25, 99.5, 100, 24));
+  B.push(bar(101, 101, 98.5, 99, 25));            // tests the proximal edge (98.5) without closing below 97.75
+  B.push(bar(99.5, 99.75, 97, 97.5, 26));         // closes below the distal edge: broken
+  B.push(bar(97.5, 98, 97, 97.75, 27));           // live bar, never read
+  const Z = net(tout(frais(), g(B), un).Z);
+  assert.deepEqual(Z, [{ a: 21, d: 23, k: 23, hi: 98.5, lo: 97.75, dem: true, typ: 'DBR', t: 25, f: 26, u: false }], 'DBR : bornes corps → mèche, test, cassure');
+  // Supply is the mirror image of demand.
+  const miroir = B.map(b => Object.assign({}, b, { o: -b.o, h: -b.l, l: -b.h, c: -b.c }));
+  assert.deepEqual(net(tout(frais(), g(miroir), un).Z), [{ a: 21, d: 23, k: 23, hi: -97.75, lo: -98.5, dem: false, typ: 'RBD', t: 25, f: 26, u: false }], 'RBD en miroir');
+  // Rejections: base longer than baseMax, departure too small, departure not out of the base,
+  // base touching the start of the data (its beginning is unknown).
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, clotures: 1, baseMax: 1 })).Z.length, 0, 'base trop longue');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, clotures: 1, depart: 4 })).Z.length, 0, 'départ trop petit');
+  const dedans = B.map((b, i) => i === 23 ? Object.assign({}, b, { h: 98.75, c: 98.7, l: 95 }) : b);
+  assert.equal(tout(frais(), g(dedans), un).Z.length, 0, 'départ qui ne sort pas de la base');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, clotures: 1, atr: 24 })).Z.length, 0, 'range moyen incomplet');
+  // Filler bars right after the base: no zone, nothing across.
+  const tr = B.map((b, i) => i === 10 ? Object.assign({}, b, { _trou: true }) : b);
+  assert.equal(tout(frais(), g(tr), un).Z.length, 0, 'range moyen à travers un comblement');
+  // The live bar never tests nor breaks: same zone while it runs.
+  const vif = B.slice(0, 26).concat([bar(99.5, 99.75, 97, 97.5, 26)]);
+  assert.deepEqual(net(tout(frais(), g(vif), un).Z)[0].f, -1, 'barre en cours jamais lue');
+  // Departure leg of two candles, neither enough alone: the zone is born on the second, and not
+  // at all with a single-candle departure.
+  const J = B.slice(0, 23).concat([bar(98.25, 99.75, 98.25, 99.5, 23), bar(99.5, 101.25, 99.5, 101, 24), bar(101, 101.25, 100.5, 101, 25), bar(101, 101.5, 100.75, 101.25, 26)]);
+  assert.deepEqual(net(tout(frais(), g(J)).Z), [{ a: 21, d: 23, k: 24, hi: 98.5, lo: 97.75, dem: true, typ: 'DBR', t: -1, f: -1, u: false }], 'jambe de deux bougies');
+  assert.equal(tout(frais(), g(J), avec({ jambe: 1 })).Z.length, 0, 'jambe d\'une bougie : rien');
+  // Break on two closes in a row (default): one close below then back inside does not break; a second
+  // close below in a row does, at that bar.
+  const deux = avec({ corps: 50, jambe: 1 });
+  const retour = B.slice(0, 27).concat([bar(97.5, 98.5, 97.25, 98.25, 27), bar(98.25, 98.5, 98, 98.25, 28)]);
+  assert.deepEqual(net(tout(frais(), g(retour), deux).Z)[0].f, -1, 'une clôture dessous puis retour : pas cassée');
+  const suite = B.slice(0, 27).concat([bar(97.5, 97.75, 97, 97.25, 27), bar(97.25, 97.5, 97, 97.25, 28)]);
+  assert.deepEqual(net(tout(frais(), g(suite), deux).Z)[0].f, 27, 'deux clôtures dessous : cassée à la seconde');
+  // An opening gap belongs to the candle that makes it: a small-bodied candle gapping away from the
+  // base is a departure, not a base candle.
+  const gap = B.slice(0, 23).concat([bar(100.5, 101.75, 100.25, 101, 23), bar(101, 101.25, 100.5, 101, 24), bar(101, 101.5, 100.75, 101.25, 25)]);
+  assert.deepEqual(net(tout(frais(), g(gap), un).Z).map(z => [z.a, z.d, z.k]), [[21, 23, 23]], 'gap d\'ouverture : départ');
+}
+
+// Real ES sessions (18:00 to 17:00 ET, no hole over 10 minutes), redated on business days from
+// Thursday 2026-11-05 so the chart crosses a weekend.
+const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
+const pleine = s => s !== db.sessions.at(-1) && s.bars[0].m === 0 && s.bars.at(-1).m >= 1379 && s.bars.every((b, k) => !k || b.m - s.bars[k - 1].m <= 11);
+const R = db.sessions.filter(pleine).slice(-4);
+assert.ok(R.length >= 3, 'au moins trois séances pleines dans l\'archive');
+const ouvres = (d, n) => { const out = []; for (let t = Date.parse(d); out.length < n; t += 864e5) if (new Date(t).getUTCDay() % 6) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+const JOURS = ouvres('2026-11-05', R.length);
+const bars = R.flatMap((s, k) => s.bars.map(b => ({ _date: JOURS[k], m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })));
+const N = bars.length;
+
+// Brute force over one stretch of data without a gap: closed bars only, zones still running at the
+// end of a stretch cut by a gap end there (u).
+function ref(B, r, off, coupe) {
+  const A = r.atr, K = r.depart, Q = r.corps / 100, M = r.baseMax, L = r.jambe, N = r.clotures, Z = [];
+  // A candle seen from the previous close: an opening gap is part of its body and range.
+  const vraie = j => j > 0 ? { o: B[j - 1].c, h: Math.max(B[j].h, B[j - 1].c), l: Math.min(B[j].l, B[j - 1].c), c: B[j].c } : B[j];
+  const base = j => { const x = vraie(j); return Math.abs(x.c - x.o) <= Q * (x.h - x.l); }, n = B.length;
+  for (let k = A; k < n; k++) {
+    const bk = vraie(k), up = bk.c > bk.o;
+    for (let s = k; s > k - L && s >= A; s--) {
+      const x = vraie(s);
+      if (!(x.h - x.l > 0) || base(s) || (x.c > x.o) !== up) break;
+      let a = s; while (a > 0 && s - a <= M && base(a - 1)) a--;
+      if (a === s || s - a > M || a === 0) continue;
+      const bs = B.slice(a, s);
+      const hi = Math.max(...bs.map(y => y.h)), lo = Math.min(...bs.map(y => y.l));
+      let rg = 0; for (let j = s - A; j < s; j++) rg += B[j].h - B[j].l;
+      const seuil = K * rg / A, ecart = c => up ? c - hi : lo - c;
+      if (ecart(bk.c) < seuil || B.slice(s, k).some(y => ecart(y.c) >= seuil)) continue;
+      const z = { a: a + off, d: s + off, k: k + off, hi: up ? Math.max(...bs.map(y => Math.max(y.o, y.c))) : hi, lo: up ? lo : Math.min(...bs.map(y => Math.min(y.o, y.c))),
+        dem: up, typ: (B[a - 1].c > B[a - 1].o ? 'R' : 'D') + 'B' + (up ? 'R' : 'D'), t: -1, f: -1, u: false };
+      for (let j = k + 1, x = 0; j < n; j++) {
+        const y = B[j];
+        if (up ? y.c < z.lo : y.c > z.hi) { if (++x >= N) { z.f = j + off; break; } } else x = 0;
+        if (z.t < 0 && (up ? y.l <= z.hi : y.h >= z.lo)) z.t = j + off;
+      }
+      if (z.f < 0 && coupe) { z.f = n - 1 + off; z.u = true; }
+      Z.push(z);
+    }
+  }
+  return Z;
+}
+// Expected zones for a chart cut into stretches at the given bar indexes (the gap bar starts a
+// stretch, filler bars are dropped), the live bar left out.
+function attendu(B, coupures, r = defaut) {
+  const bornes = [0, ...coupures, B.length], Z = [];
+  for (let k = 0; k + 1 < bornes.length; k++) {
+    let a = bornes[k], f = k + 2 < bornes.length ? bornes[k + 1] : B.length - 1;
+    while (a < f && B[a]._trou) a++;
+    let e = f; while (e > a && B[e - 1]._trou) e--;
+    Z.push(...ref(B.slice(a, e), r, a, k + 2 < bornes.length));
+  }
+  return Z;
+}
+const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
+
+// 2. Real data in one stretch: same zones as the brute force, both kinds present.
+{
+  const Z = zones(bars);
+  assert.deepEqual(Z, attendu(bars, []), 'archive entière');
+  assert.ok(Z.some(z => z.dem) && Z.some(z => !z.dem) && Z.some(z => z.t >= 0) && Z.some(z => z.f >= 0), 'offre, demande, testées, cassées');
+  for (const o of [{ atr: 30, depart: 2, corps: 40, baseMax: 5 }, { jambe: 1 }, { jambe: 6, depart: 3 }]) assert.deepEqual(zones(bars, avec(o)), attendu(bars, [], avec(o)), 'réglages ' + JSON.stringify(o));
+  console.log('zones sur', N, 'barres :', Z.length, '(demande', Z.filter(z => z.dem).length + ', offre', Z.filter(z => !z.dem).length + ')');
+}
+
+// 3. Bar by bar from K, the live bar first flat at its open then whole: same zones as one pass.
+// History inserted in the middle: same as a fresh compute.
+{
+  const T = frais(), K = N - 600, B = bars.slice(0, K);
+  tout(T, g(B));
+  for (let k = K; k < N; k++) {
+    B.push(Object.assign({}, bars[k], { h: bars[k].o, l: bars[k].o, c: bars[k].o }));
+    tout(T, g(B));
+    B[k] = bars[k];
+    tout(T, g(B));
+  }
+  assert.deepEqual(net(tout(T, g(B)).Z), attendu(bars, []), 'croissance barre par barre');
+  const U = frais();
+  tout(U, g(bars.filter(b => b._date !== JOURS[1])));
+  assert.deepEqual(net(tout(U, g(bars)).Z), attendu(bars, []), 'historique inséré au milieu');
+}
+
+// 4. Missing data: every zone running before the gap ends at the bar before it, nothing is built
+// across it (base, departure or average range).
+{
+  const s1 = R[0].bars.length, s2 = s1 + R[1].bars.length, k = s1 + 500;
+  const tr = bars.map((b, i) => i >= k && i < k + 3 ? Object.assign({}, b, { _trou: true }) : b);
+  assert.deepEqual(zones(tr), attendu(tr, [k]), 'barres de comblement');
+  const trou20 = bars.filter((b, i) => i < k || i >= k + 20);
+  assert.deepEqual(zones(trou20), attendu(trou20, [k]), '20 minutes manquantes');
+  const sansJour = bars.filter(b => b._date !== JOURS[1]);
+  assert.deepEqual(zones(sansJour), attendu(sansJour, [s1]), 'jour ouvré manquant');
+  const coupee = bars.filter((b, i) => i < s1 - 30 || i >= s1);
+  assert.deepEqual(zones(coupee), attendu(coupee, [s1 - 30]), 'séance coupée avant sa fin');
+  const retard = bars.filter((b, i) => i < s2 || i >= s2 + 30);
+  const Z = zones(retard);
+  assert.deepEqual(Z, attendu(retard, [s2]), 'séance prise en retard');
+  assert.ok(Z.some(z => z.u), 'zones arrêtées au trou');
+  // The CME's early closes: Thanksgiving (TT's calendar) and the day after (not in it) end at
+  // 13:00 and 13:15 ET, Christmas Eve at 13:15 ET. Not gaps.
+  const SC = {}; vm.runInContext(fs.readFileSync('/usr/lib/TurningTrade Terminal/payload/hfq-sessions.js', 'utf8'), vm.createContext(SC));
+  const fetes = ['2026-11-25', '2026-11-26', '2026-11-27', '2026-11-30'], courts = { '2026-11-26': 1140, '2026-11-27': 1155 };
+  const BF = R.slice(0, 4).flatMap((x, k) => x.bars.filter(b => b.m < (courts[fetes[k]] || 1380)).map(b => ({ _date: fetes[k], m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })));
+  const H2 = []; for (const b of BF) { const m = Math.floor(b.m / 120) * 120, d = H2.at(-1); if (d && d._date === b._date && d.m === m) { d.h = Math.max(d.h, b.h); d.l = Math.min(d.l, b.l); d.c = b.c; } else H2.push(Object.assign({}, b, { m })); }
+  for (const [B2, tf] of [[BF, 1], [H2, 120]]) assert.deepEqual(net(tout(frais({ HFQSessions: SC.HFQSessions }), g(B2, { tf })).Z), attendu(B2, []), 'Thanksgiving et lendemain, ' + tf + ' min');
+  // Same sessions moved to 22, 23, 24 and 28 December: the 24th ends at 13:15 ET, no gap, and the
+  // 25th is closed; the 23rd cut at 13:00 ET is a gap before the 24th.
+  const noel = { '2026-11-25': '2026-12-22', '2026-11-26': '2026-12-23', '2026-11-27': '2026-12-24', '2026-11-30': '2026-12-28' };
+  const BN = BF.map(b => Object.assign({}, b, { _date: noel[b._date] }));
+  assert.deepEqual(net(tout(frais({ HFQSessions: SC.HFQSessions }), g(BN)).Z), attendu(BN, [BN.findIndex(b => b._date === '2026-12-24')]), 'veille de Noël courte, 23/12 coupé');
+  // RTH chart: 09:30 to 16:00 ET each day, nothing between sessions counts as a gap.
+  const rth = bars.filter(b => b.m >= 930 && b.m < 1320).map(b => Object.assign({}, b, { m: b.m - 930 }));
+  assert.deepEqual(zones(rth, defaut, { seance: 'rth' }), attendu(rth, []), 'graphe RTH');
+}
+
+// 5. Tick chart: holes come from TT (HFQLiveSeed.ticksJour for past days, subGap/subTrous live).
+// Nothing drawn while they are read; a hole cuts the stretch it falls in.
+{
+  const s1 = R[0].bars.length, k = s1 + 400;
+  let attente = [];
+  const lent = { HFQLiveSeed: { ticksJour: ({ day }) => ({ then(f) { attente.push(() => f({ ok: true, complet: day !== JOURS[1], trous: day === JOURS[1] ? [[bars[k - 1].m + 0.5, bars[k].m]] : [] })); } }) } };
+  const T = frais(lent), G = g(bars, { tf: '500t' });
+  let C = T.calcul(G, defaut);
+  assert.ok(C.attente && !C.pret, 'trous en lecture');
+  const legende = [];
+  T.dessine(Object.assign({}, G, { ctx: {}, texte: (x, y, s) => legende.push(s) }), defaut);
+  assert.deepEqual(legende, ['masqué : lecture des trous en cours'], 'légende pendant la lecture');
+  while (attente.length) { const a = attente; attente = []; a.forEach(f => f()); tout(T, G); }
+  assert.deepEqual(net(tout(T, G).Z), attendu(bars, [k]), 'trou connu de TT');
+  // Live session (the last bar's): subGap is a hole at its start; past sessions are not live.
+  const vif = frais({ LIVE_ON: true, subGap: () => 5, subTrous: () => [] }), dernier = JOURS[R.length - 1];
+  const sansDebut = bars.filter(b => b._date !== dernier || b.m >= 3);
+  const k0 = sansDebut.findIndex(b => b._date === dernier);
+  assert.deepEqual(net(tout(vif, g(sansDebut, { tf: '500t' })).Z), attendu(sansDebut, [k0]), 'trou du direct');
+}
+
+// 6. Drawing over the last 600 bars: fresh then tested part of each zone in its color, broken zones
+// hidden when asked, axis labels only for running zones, nothing before the computation ends.
+{
+  const rects = [], fills = [];
+  const ctx = { save() {}, restore() {}, beginPath() { rects.length = 0; }, rect(x, y, w, h) { rects.push([x, y, w, h]); },
+    fill() { fills.push({ style: this.fillStyle, alpha: this.globalAlpha, n: rects.length }); } };
+  const etiq = [], G = g(bars, { ctx, premiere: N - 600, derniere: N - 1, etiquette: (p, o) => etiq.push([p, o.texte]) });
+  const T = frais();
+  tout(T, G);
+  T.dessine(G, avec({ axe: true }));
+  const S = T.calcul(G, defaut), vues = S.Z.filter(z => z.a <= N - 1 && (z.f < 0 || z.f >= N - 600));
+  assert.ok(fills.length && fills.every(f => [defaut.demandeC, defaut.offreC].includes(f.style) && [defaut.op, defaut.opTeste].includes(f.alpha)), 'couleurs et opacités');
+  const parts = vues.reduce((s, z) => s + (z.t !== z.a ? 1 : 0) + (z.t >= 0 && z.t !== z.f ? 1 : 0), 0);
+  assert.ok(fills.reduce((s, f) => s + f.n, 0) <= parts && fills.reduce((s, f) => s + f.n, 0) >= vues.length, 'une ou deux parties par zone visible');
+  assert.equal(etiq.length, vues.filter(z => z.f < 0).length, 'étiquettes d\'axe des zones en jeu');
+  fills.length = 0;
+  T.dessine(G, avec({ cassees: false }));
+  assert.equal(fills.reduce((s, f) => s + f.n, 0) <= vues.filter(z => z.f < 0).length * 2, true, 'zones cassées masquées');
+  fills.length = 0;
+  frais().dessine(G, defaut);
+  assert.equal(fills.length, 0, 'rien avant la fin du calcul');
+}
+
+// 8. Detection timeframe: on a 2H chart with the minute sessions of the page (RAW_SESS), zones are found on
+// 45-minute bars, the same as on a 45-minute chart, and drawn from the 2H candle holding their base. The
+// live session growing minute by minute gives the same zones as a fresh compute.
+{
+  const SESS = R.map((s, k) => ({ date: JOURS[k], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const k = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== k) out.push({ _date: s.date, m: k, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const H2 = agr(SESS, 120), M45 = agr(SESS, 45);
+  const vue = net(tout(frais(), g(M45, { tf: 45 }), avec({ unite: 0 })).Z);
+  assert.ok(vue.length > 0, 'des zones en 45 min');
+  const T = frais({ RAW_SESS: SESS }), G2 = g(H2, { tf: 120 });
+  assert.deepEqual(net(tout(T, G2).Z), vue, 'graphe 2H : zones de 45 min');
+  assert.equal(tout(frais({ RAW_SESS: SESS }), G2, avec({ unite: 0 })).Z.length, net(tout(frais(), G2, avec({ unite: 0 })).Z).length, 'unité « Graphe » : bougies du graphe');
+  assert.deepEqual(net(tout(frais({ RAW_SESS: SESS }), g(M45, { tf: 30 }), avec({ unite: 45 })).Z), net(tout(frais(), g(M45, { tf: 30 })).Z), 'unité plus grande que le graphe : bougies du graphe');
+  // Drawing: each zone starts at the 2H candle holding its first base bar.
+  const fills = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { fills.push(x); }, fill() {} };
+  T.dessine(g(H2, { tf: 120, ctx }), avec({ cassees: true }));
+  const deb = vue.map(z => H2.findLastIndex(b => b._date < M45[z.a]._date || (b._date === M45[z.a]._date && b.m <= M45[z.a].m)));
+  assert.ok(deb.every(i => fills.includes(i)), 'zones posées sur la bougie 2H de leur base');
+  // Live: the last session grows minute by minute, the chart's last 2H candle with it.
+  const V = SESS.map((s, k) => k < SESS.length - 1 ? s : { date: s.date, bars: s.bars.slice(0, 600) });
+  const L = frais({ RAW_SESS: V });
+  for (let m = 600; m < SESS.at(-1).bars.length; m += 7) {
+    V.at(-1).bars = SESS.at(-1).bars.slice(0, m);
+    L.calcul(g(agr(V, 120), { tf: 120 }), defaut);
+  }
+  V.at(-1).bars = SESS.at(-1).bars;
+  assert.deepEqual(net(tout(L, G2).Z), vue, 'séance du direct minute par minute');
+}
+
+// 9. Automatic timeframe: about 3/8 of the chart's, the nearest usual one (45 min on 2H, 20 on 1H, 90 on 4H,
+// none below a 5-minute chart); several timeframes: the automatic one, two steps finer, and the chart.
+{
+  const { uniteAuto, unites } = E.outils;
+  assert.deepEqual([240, 120, 60, 30, 15, 5, 1].map(uniteAuto), [90, 45, 20, 10, 5, 0, 0], 'unité auto');
+  assert.deepEqual(Array.from(unites({ tf: 120 }, { unite: 'multi' })), [20, 45, 0], 'plusieurs unités en 2H');
+  assert.deepEqual(Array.from(unites({ tf: 5 }, { unite: 'multi' })), [0], 'plusieurs unités sous 5 min : le graphe');
+  assert.deepEqual(Array.from(unites({ tf: '1000t' }, { unite: 'auto' })), [0], 'ticks : le graphe');
+  const SESS = R.map((s, k) => ({ date: JOURS[k], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const k = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== k) out.push({ _date: s.date, m: k, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const seul = U => net(tout(frais(), g(agr(SESS, U), { tf: U }), avec({ unite: 0 })).Z);
+  assert.deepEqual(net(tout(frais({ RAW_SESS: SESS }), g(agr(SESS, 60), { tf: 60 })).Z), seul(20), 'graphe 1H : 20 min');
+  const T = frais({ RAW_SESS: SESS }), G2 = g(agr(SESS, 120), { tf: 120 }), P = tout(T, G2, avec({ unite: 'multi' }));
+  assert.deepEqual(Array.from(P.etats, e => e.U), [20, 45, 0], 'trois unités');
+  assert.deepEqual(Array.from(P.etats, e => net(e.Z)), [seul(20), seul(45), seul(120)], 'chaque unité comme seule');
+  const textes = [], ctx = { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} };
+  T.dessine(g(agr(SESS, 120), { tf: 120, ctx, y: v => -v * 20, texte: (x, y, t) => textes.push(t) }), avec({ unite: 'multi' }));
+  assert.ok(['20m', '45m', '2h'].every(u => textes.some(t => t.endsWith(' ' + u))), 'unité dans l\'étiquette');
+}
+
+// 10. Order blocks (LuxAlgo's Order Blocks & Breaker Blocks rules, no breakers): a swing high is bar
+// i - L above the L bars after it (lows mirrored), highs and lows alternating; on the first close above
+// the last swing high, the block is the bar with the lowest low between the swing and the break bar
+// (earliest on ties), its whole range; ended when a body goes beyond its far edge.
+{
+  const obRef = (B, L) => {
+    const Z = []; let sh = null, sl = null, os = 0;
+    const bloc = (s, i, up) => { let k = s + 1 < i ? i - 1 : s;
+      for (let j = k; j > s; j--) if (up ? B[j].l <= B[k].l : B[j].h >= B[k].h) k = j;
+      Z.push({ a: k, d: k, k: i, hi: B[k].h, lo: B[k].l, dem: up, typ: 'OB', t: -1, f: -1, u: false }); };
+    for (let i = 0; i < B.length - 1; i++) {
+      const b = B[i];
+      for (const z of Z) if (z.f < 0 && z.k < i) {
+        if (z.dem ? Math.min(b.o, b.c) < z.lo : Math.max(b.o, b.c) > z.hi) { z.f = i; continue; }
+        if (z.t < 0 && (z.dem ? b.l <= z.hi : b.h >= z.lo)) z.t = i;
+      }
+      if (i >= L) { const p = B[i - L], s = B.slice(i - L + 1, i + 1);
+        if (s.every(q => q.h < p.h) && os !== 1) { os = 1; sh = { i: i - L, p: p.h, x: false }; }
+        else if (s.every(q => q.l > p.l) && os !== -1) { os = -1; sl = { i: i - L, p: p.l, x: false }; } }
+      if (sh && !sh.x && b.c > sh.p) { sh.x = true; bloc(sh.i, i, true); }
+      if (sl && !sl.x && b.c < sl.p) { sl.x = true; bloc(sl.i, i, false); }
+    }
+    return Z;
+  };
+  for (const L of [10, 4]) {
+    const Z = zones(bars, avec({ methode: 'lux', swing: L }));
+    assert.deepEqual(Z, obRef(bars, L), 'blocs d\'ordres, swing ' + L);
+    assert.ok(Z.some(z => z.dem) && Z.some(z => !z.dem) && Z.some(z => z.f >= 0), 'blocs haussiers, baissiers, invalidés');
+  }
+  // Same incremental reading as base + departure: bar by bar equals one pass.
+  const T = frais(), K = N - 400, B = bars.slice(0, K);
+  tout(T, g(B), avec({ methode: 'lux' }));
+  for (let k = K; k < N; k++) { B.push(bars[k]); T.calcul(g(B), avec({ methode: 'lux' })); }
+  assert.deepEqual(net(tout(T, g(B), avec({ methode: 'lux' })).Z), obRef(bars, 10), 'blocs d\'ordres barre par barre');
+}
+
+// 7. Cost: cold pass over six times the archive, never three frames over 8 ms in a row, then warm
+// frames on a live tick.
+{
+  const B = Array.from({ length: 6 }, () => bars).flat().map((b, i) => Object.assign({}, b, { _date: '2026-11-05', m: i }));
+  const ctx = { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} };
+  const T = frais(), G = g(B, { ctx, premiere: B.length - 300, derniere: B.length - 1 });
+  let suite = 0, pire = 0, images = 0;
+  for (; images < 1e4; images++) {
+    const t = performance.now(); T.dessine(G, defaut); const d = performance.now() - t;
+    pire = Math.max(pire, d); suite = d > 8 ? suite + 1 : 0;
+    assert.ok(suite < 3, 'trois images de suite au-dessus de 8 ms');
+    if (T.calcul(G, defaut).pret) break;
+  }
+  const t = performance.now();
+  for (let k = 0; k < 50; k++) { B[B.length - 1] = Object.assign({}, B.at(-1), { c: B.at(-1).c + (k % 3) * 0.25 }); T.dessine(G, defaut); }
+  const chaud = (performance.now() - t) / 50;
+  assert.ok(chaud < 1, 'image chaude ' + chaud.toFixed(3) + ' ms');
+  console.log('OK | froid', images + 1, 'images sur', B.length, 'barres, pire', pire.toFixed(1), 'ms, chaud', chaud.toFixed(3), 'ms');
+}
