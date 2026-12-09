@@ -89,15 +89,16 @@ assert.equal(E.outils.pasAuto('NQZ6', 0.5), 2, 'pas auto suit le tick');
   assert.ok(R80.vah - R80.val > R.vah - R.val, 'VA 80 % plus large');
 }
 
-// Weekdays strictly between two dates: one without a session passes for a holiday, two make a hole.
+// Weekdays strictly between two dates without a session.
 const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < Date.parse(b); d += 864e5) if (new Date(d).getUTCDay() % 6) n++; return n; };
 
 // 3. Week and month on real ES: the sessions of the last one's ISO week and month; partial when the chart
 // starts inside them. A previous period that is partial, or incomplete (a session joined late or cut more than
-// 4 h before the close, two weekdays without a session, as the archive may hold), is left out.
+// 4 h before the close, a weekday without a session, as the archive may hold: a missing business day is missing
+// data since 2026-10-27, the archive has no CME closure in these weeks), is left out.
 {
   const partiel = (T, S) => !E.outils.premierOuvre(T, S[0].date) || S[0].bars[0].m >= 60 ? S[0].date : null;
-  const entiere = (T, S) => !partiel(T, S) && S.every((s, i) => s.bars[0].m < 60 && s.bars.at(-1).m >= 1140 && (!i || manquent(S[i - 1].date, s.date) <= 1));
+  const entiere = (T, S) => !partiel(T, S) && S.every((s, i) => s.bars[0].m < 60 && s.bars.at(-1).m >= 1140 && (!i || !manquent(S[i - 1].date, s.date)));
   for (const [T, cle] of [['sem', sem], ['mois', d => d.slice(0, 7)]]) {
     const S = db.sessions.filter(s => cle(s.date) === cle(last.date)), R = cour(g(), avec({ periode: T }));
     egal(R, reference(S.flatMap(s => s.bars)), T + ' : ' + S.length + ' séances');
@@ -544,6 +545,21 @@ const POINTS = { plein: null, tirets: [6, 4], points: [2, 3] };
   const etroit = g(H, { premiere: 0, cadre: { gauche: 0, droite: 20, haut: 0, bas: 1e5, largeur: 20, hauteur: 1e5 } });
   assert.ok(proche(plusLarge(dessin(avec({ hist: 2, rangee: 1, place: 'periode', largeurMax: 5 }), etroit)), 1), 'sur sa période, plafonné à 5 % du graphe');
   assert.ok(proche(plusLarge(dessin(avec({ hist: 2, rangee: 1, place: 'periode', sens: 'passe', largeurMax: 5 }), etroit)), 1), 'depuis la clôture, plafonné aussi');
+  // Previous periods have their own cap, 30 % of the chart by default (on a zoomed tick chart a session spans
+  // several screens, 60 % of it covered everything); the current period keeps largeurMax alone.
+  const plafond = (o, G2) => { const Dl = dessin(avec(Object.assign({ hist: 2, rangee: 1, place: 'periode' }, o)), G2), Xl = complet(G2, avec(Object.assign({ hist: 2, rangee: 1, place: 'periode' }, o)));
+    const col = G2.x(1) - G2.x(0);
+    return Xl.prec.concat([Xl.cour]).map(R => { const a = G2.x(R.deb) - col / 2, b = G2.x(R.fin) + col / 2, dans = x => x.x >= a - 1e-9 && x.x + x.w <= b + 1e-9;
+      const A = Dl.rects.filter(x => x.c === r.achatC && dans(x)); return [b - a, Math.max(...A.map(x => x.w + Dl.rects.find(y => y.c === r.venteC && y.y === x.y && dans(y)).w))]; }); };
+  const large = g(H, { premiere: 0, x: i => i * 600, cadre: { gauche: 0, droite: 2000, haut: 0, bas: 1e5, largeur: 2000, hauteur: 1e5 } });
+  for (const sens of ['futur', 'passe']) {
+    const L = plafond({ sens }, large);
+    L.slice(0, -1).forEach(([d, w]) => assert.ok(proche(w, Math.min(0.6 * d, 600)), 'précédente plafonnée à 30 % du graphe, ' + sens + ' : ' + w));
+    assert.ok(L.slice(0, -1).some(([d]) => 0.6 * d > 600), 'le plafond joue, ' + sens);
+    const [dc, wc] = L.at(-1);
+    assert.ok(proche(wc, 0.6 * dc) && wc > 600, 'période en cours non plafonnée, ' + sens + ' : ' + wc);
+    assert.ok(plafond({ sens, largeurPrec: 100 }, large).slice(0, -1).every(([d, w]) => proche(w, 0.6 * d)), 'plafond à 100 % : 60 % de la durée, ' + sens);
+  }
   // Rows outside the frame are not painted.
   assert.ok(dessin(avec({ periode: 'sem' }), g(B, { cadre: { gauche: 0, droite: 1000, haut: 0, bas: 25.1, largeur: 1000, hauteur: 25.1 } })).rects.every(x => x.y <= 25.1), 'hors cadre sauté');
   // The reason is written instead of a profile.
