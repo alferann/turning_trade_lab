@@ -47,7 +47,9 @@ Une base suivie d'un départ violent marque un endroit où des ordres n'ont pas 
 
 ## Quelle unité de détection
 
-Mesuré le 2026-12-09 sur ES et NQ (20 séances) contre neuf zones tracées à la main sur un graphe 2H : 9 sur 9 en 45 min, 6 en 1 h, 6 en 2 h, 5 en 30 min. En dessous de 45 min, les bases rétrécissent, les départs se morcellent et les zones de cette échelle se perdent ; au-dessus, base et départ se confondent dans une même bougie. « Auto » reprend ce rapport (45 min pour un graphe 2H) pour toutes les unités de graphe. Choisir l'unité sur la tenue passée des zones a été essayé : avec 20 séances, il n'y a que 3 à 13 zones testées par unité au-delà de 30 min, et le classement change d'un jour à l'autre. « Plusieurs unités » montre l'imbrication sans choisir.
+Mesuré le 2026-12-09 sur ES et NQ (20 séances) contre neuf zones tracées à la main sur un graphe 2H : 9 sur 9 en 45 min, 6 en 1 h, 6 en 2 h, 5 en 30 min. En dessous de 45 min, les bases rétrécissent, les départs se morcellent et les zones de cette échelle se perdent ; au-dessus, base et départ se confondent dans une même bougie. Pour suivre ces zones de swing, garde 45 min sur les graphes de 1 h à 4 h. Pour des zones plus fines, prends un graphe plus court ou une unité plus petite.
+
+« Auto » reprend ce rapport (45 min pour un graphe 2H) pour toutes les unités de graphe. Choisir l'unité sur la tenue passée des zones a été essayé : avec 20 séances, il n'y a que 3 à 13 zones testées par unité au-delà de 30 min, et le classement change d'un jour à l'autre. « Plusieurs unités » montre l'imbrication sans choisir.
 
 Les blocs d'ordres de LuxAlgo, sur les mêmes zones : 7 sur 9 au mieux, avec trois fois plus de zones. C'est pourquoi base + départ reste la méthode par défaut.
 
