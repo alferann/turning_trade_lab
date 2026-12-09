@@ -1,8 +1,10 @@
 // Self-check for extensions/zones_offre_demande.js: base + departure supply and demand zones on a
-// hand-made series (bounds, pattern type, test, break, rejections, supply as the mirror of demand),
+// hand-made series (bounds, pattern type, test, break, rejections, supply as the mirror of demand, a
+// departure leg of two candles),
 // then on real ES bars baked by Turning Trade against a brute force, bar-by-bar growth with a live
 // bar, history inserted in the middle, missing data (filler bars, 20 minutes missing, missing
-// business day, session cut or joined late, TT's holes on tick charts), drawing and cost.
+// business day, session cut or joined late, the CME's early closes, TT's holes on tick charts), drawing
+// and cost.
 // Run: node tests/zones_offre_demande_test.mjs   (from the repo root; TT_DATA overrides the data folder)
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -25,13 +27,15 @@ const defaut = Object.fromEntries(E.reglages.map(x => [x.k, x.defaut]));
 const avec = o => Object.assign({}, defaut, o);
 const g = (B, extra = {}) => Object.assign({ n: B.length, premiere: 0, derniere: B.length - 1, tick: 0.25, seance: 'eth', sym: 'ES', tf: 1, echelle: 1,
   cadre: { gauche: 0, droite: 1e6, haut: -1e9, bas: 1e9 }, barre: i => B[i] || null, x: i => i, y: v => v, texte() {} }, extra);
-const CHAMPS = ['a', 'd', 'hi', 'lo', 'dem', 'typ', 't', 'f', 'u'];
+const CHAMPS = ['a', 'd', 'k', 'hi', 'lo', 'dem', 'typ', 't', 'f', 'u'];
 const net = Z => Array.from(Z, z => Object.fromEntries(CHAMPS.map(k => [k, z[k]])));
 // Whole computation in one go (no frame budget in the way).
 const tout = (T, G, r = defaut) => { let C; for (let k = 0; k < 1e4 && !(C = T.calcul(G, r)).pret && !C.attente; k++); return C; };
 
 // 1. Hand-made series: 20 bars of range 1, a drop (leg-in), two base candles, a rally departure.
+// Single-candle departure and bodies up to 50 % for a base, as first written.
 {
+  const un = avec({ corps: 50, jambe: 1 });
   const bar = (o, h, l, c, m) => ({ _date: '2026-11-05', m, o, h, l, c });
   const B = [];
   for (let k = 0; k < 20; k++) B.push(bar(100, 100.5, 99.5, 100.25, k));
@@ -43,24 +47,29 @@ const tout = (T, G, r = defaut) => { let C; for (let k = 0; k < 1e4 && !(C = T.c
   B.push(bar(101, 101, 98.5, 99, 25));            // tests the proximal edge (98.5) without closing below 97.75
   B.push(bar(99.5, 99.75, 97, 97.5, 26));         // closes below the distal edge: broken
   B.push(bar(97.5, 98, 97, 97.75, 27));           // live bar, never read
-  const Z = net(tout(frais(), g(B)).Z);
-  assert.deepEqual(Z, [{ a: 21, d: 23, hi: 98.5, lo: 97.75, dem: true, typ: 'DBR', t: 25, f: 26, u: false }], 'DBR : bornes corps → mèche, test, cassure');
+  const Z = net(tout(frais(), g(B), un).Z);
+  assert.deepEqual(Z, [{ a: 21, d: 23, k: 23, hi: 98.5, lo: 97.75, dem: true, typ: 'DBR', t: 25, f: 26, u: false }], 'DBR : bornes corps → mèche, test, cassure');
   // Supply is the mirror image of demand.
   const miroir = B.map(b => Object.assign({}, b, { o: -b.o, h: -b.l, l: -b.h, c: -b.c }));
-  assert.deepEqual(net(tout(frais(), g(miroir)).Z), [{ a: 21, d: 23, hi: 97.75 * -1, lo: -98.5, dem: false, typ: 'RBD', t: 25, f: 26, u: false }], 'RBD en miroir');
+  assert.deepEqual(net(tout(frais(), g(miroir), un).Z), [{ a: 21, d: 23, k: 23, hi: -97.75, lo: -98.5, dem: false, typ: 'RBD', t: 25, f: 26, u: false }], 'RBD en miroir');
   // Rejections: base longer than baseMax, departure too small, departure not out of the base,
   // base touching the start of the data (its beginning is unknown).
-  assert.equal(tout(frais(), g(B), avec({ baseMax: 1 })).Z.length, 0, 'base trop longue');
-  assert.equal(tout(frais(), g(B), avec({ depart: 4 })).Z.length, 0, 'départ trop petit');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, baseMax: 1 })).Z.length, 0, 'base trop longue');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, depart: 4 })).Z.length, 0, 'départ trop petit');
   const dedans = B.map((b, i) => i === 23 ? Object.assign({}, b, { h: 98.75, c: 98.7, l: 95 }) : b);
-  assert.equal(tout(frais(), g(dedans)).Z.length, 0, 'départ qui ne sort pas de la base');
-  assert.equal(tout(frais(), g(B), avec({ atr: 24 })).Z.length, 0, 'range moyen incomplet');
+  assert.equal(tout(frais(), g(dedans), un).Z.length, 0, 'départ qui ne sort pas de la base');
+  assert.equal(tout(frais(), g(B), avec({ corps: 50, jambe: 1, atr: 24 })).Z.length, 0, 'range moyen incomplet');
   // Filler bars right after the base: no zone, nothing across.
   const tr = B.map((b, i) => i === 10 ? Object.assign({}, b, { _trou: true }) : b);
-  assert.equal(tout(frais(), g(tr)).Z.length, 0, 'range moyen à travers un comblement');
+  assert.equal(tout(frais(), g(tr), un).Z.length, 0, 'range moyen à travers un comblement');
   // The live bar never tests nor breaks: same zone while it runs.
   const vif = B.slice(0, 26).concat([bar(99.5, 99.75, 97, 97.5, 26)]);
-  assert.deepEqual(net(tout(frais(), g(vif)).Z)[0].f, -1, 'barre en cours jamais lue');
+  assert.deepEqual(net(tout(frais(), g(vif), un).Z)[0].f, -1, 'barre en cours jamais lue');
+  // Departure leg of two candles, neither enough alone: the zone is born on the second, and not
+  // at all with a single-candle departure.
+  const J = B.slice(0, 23).concat([bar(98.25, 99.75, 98.25, 99.5, 23), bar(99.5, 101.25, 99.5, 101, 24), bar(101, 101.25, 100.5, 101, 25), bar(101, 101.5, 100.75, 101.25, 26)]);
+  assert.deepEqual(net(tout(frais(), g(J)).Z), [{ a: 21, d: 23, k: 24, hi: 98.5, lo: 97.75, dem: true, typ: 'DBR', t: -1, f: -1, u: false }], 'jambe de deux bougies');
+  assert.equal(tout(frais(), g(J), avec({ jambe: 1 })).Z.length, 0, 'jambe d\'une bougie : rien');
 }
 
 // Real ES sessions (18:00 to 17:00 ET, no hole over 10 minutes), redated on business days from
@@ -77,27 +86,30 @@ const N = bars.length;
 // Brute force over one stretch of data without a gap: closed bars only, zones still running at the
 // end of a stretch cut by a gap end there (u).
 function ref(B, r, off, coupe) {
-  const A = r.atr, K = r.depart, Q = r.corps / 100, M = r.baseMax, Z = [];
+  const A = r.atr, K = r.depart, Q = r.corps / 100, M = r.baseMax, L = r.jambe, Z = [];
   const base = x => Math.abs(x.c - x.o) <= Q * (x.h - x.l), n = B.length;
-  for (let i = A; i < n; i++) {
-    const b = B[i], Rg = b.h - b.l;
-    if (!(Rg > 0) || base(b)) continue;
-    let s = 0; for (let j = i - A; j < i; j++) s += B[j].h - B[j].l;
-    if (Rg < K * s / A) continue;
-    let a = i; while (a > 0 && i - a <= M && base(B[a - 1])) a--;
-    if (a === i || i - a > M || a === 0) continue;
-    const bs = B.slice(a, i), up = b.c > b.o;
-    const hi = Math.max(...bs.map(x => x.h)), lo = Math.min(...bs.map(x => x.l));
-    if (up ? b.c <= hi : b.c >= lo) continue;
-    const z = { a: a + off, d: i + off, hi: up ? Math.max(...bs.map(x => Math.max(x.o, x.c))) : hi, lo: up ? lo : Math.min(...bs.map(x => Math.min(x.o, x.c))),
-      dem: up, typ: (B[a - 1].c > B[a - 1].o ? 'R' : 'D') + 'B' + (up ? 'R' : 'D'), t: -1, f: -1, u: false };
-    for (let j = i + 1; j < n; j++) {
-      const x = B[j];
-      if (up ? x.c < z.lo : x.c > z.hi) { z.f = j + off; break; }
-      if (z.t < 0 && (up ? x.l <= z.hi : x.h >= z.lo)) z.t = j + off;
+  for (let k = A; k < n; k++) {
+    const bk = B[k], up = bk.c > bk.o;
+    for (let s = k; s > k - L && s >= A; s--) {
+      const x = B[s];
+      if (!(x.h - x.l > 0) || base(x) || (x.c > x.o) !== up) break;
+      let a = s; while (a > 0 && s - a <= M && base(B[a - 1])) a--;
+      if (a === s || s - a > M || a === 0) continue;
+      const bs = B.slice(a, s);
+      const hi = Math.max(...bs.map(y => y.h)), lo = Math.min(...bs.map(y => y.l));
+      let rg = 0; for (let j = s - A; j < s; j++) rg += B[j].h - B[j].l;
+      const seuil = K * rg / A, ecart = c => up ? c - hi : lo - c;
+      if (ecart(bk.c) < seuil || B.slice(s, k).some(y => ecart(y.c) >= seuil)) continue;
+      const z = { a: a + off, d: s + off, k: k + off, hi: up ? Math.max(...bs.map(y => Math.max(y.o, y.c))) : hi, lo: up ? lo : Math.min(...bs.map(y => Math.min(y.o, y.c))),
+        dem: up, typ: (B[a - 1].c > B[a - 1].o ? 'R' : 'D') + 'B' + (up ? 'R' : 'D'), t: -1, f: -1, u: false };
+      for (let j = k + 1; j < n; j++) {
+        const y = B[j];
+        if (up ? y.c < z.lo : y.c > z.hi) { z.f = j + off; break; }
+        if (z.t < 0 && (up ? y.l <= z.hi : y.h >= z.lo)) z.t = j + off;
+      }
+      if (z.f < 0 && coupe) { z.f = n - 1 + off; z.u = true; }
+      Z.push(z);
     }
-    if (z.f < 0 && coupe) { z.f = n - 1 + off; z.u = true; }
-    Z.push(z);
   }
   return Z;
 }
@@ -111,7 +123,7 @@ function attendu(B, coupures, r = defaut) {
     let e = f; while (e > a && B[e - 1]._trou) e--;
     Z.push(...ref(B.slice(a, e), r, a, k + 2 < bornes.length));
   }
-  return Z.sort((x, y) => x.d - y.d);
+  return Z;
 }
 const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
 
@@ -120,7 +132,7 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   const Z = zones(bars);
   assert.deepEqual(Z, attendu(bars, []), 'archive entière');
   assert.ok(Z.some(z => z.dem) && Z.some(z => !z.dem) && Z.some(z => z.t >= 0) && Z.some(z => z.f >= 0), 'offre, demande, testées, cassées');
-  assert.deepEqual(zones(bars, avec({ atr: 30, depart: 2, corps: 40, baseMax: 5 })), attendu(bars, [], avec({ atr: 30, depart: 2, corps: 40, baseMax: 5 })), 'autres réglages');
+  for (const o of [{ atr: 30, depart: 2, corps: 40, baseMax: 5 }, { jambe: 1 }, { jambe: 6, depart: 3 }]) assert.deepEqual(zones(bars, avec(o)), attendu(bars, [], avec(o)), 'réglages ' + JSON.stringify(o));
   console.log('zones sur', N, 'barres :', Z.length, '(demande', Z.filter(z => z.dem).length + ', offre', Z.filter(z => !z.dem).length + ')');
 }
 
@@ -157,6 +169,18 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   const Z = zones(retard);
   assert.deepEqual(Z, attendu(retard, [s2]), 'séance prise en retard');
   assert.ok(Z.some(z => z.u), 'zones arrêtées au trou');
+  // The CME's early closes: Thanksgiving (TT's calendar) and the day after (not in it) end at
+  // 13:00 and 13:15 ET, Christmas Eve at 13:15 ET. Not gaps.
+  const SC = {}; vm.runInContext(fs.readFileSync('/usr/lib/TurningTrade Terminal/payload/hfq-sessions.js', 'utf8'), vm.createContext(SC));
+  const fetes = ['2026-11-25', '2026-11-26', '2026-11-27', '2026-11-30'], courts = { '2026-11-26': 1140, '2026-11-27': 1155 };
+  const BF = R.slice(0, 4).flatMap((x, k) => x.bars.filter(b => b.m < (courts[fetes[k]] || 1380)).map(b => ({ _date: fetes[k], m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })));
+  const H2 = []; for (const b of BF) { const m = Math.floor(b.m / 120) * 120, d = H2.at(-1); if (d && d._date === b._date && d.m === m) { d.h = Math.max(d.h, b.h); d.l = Math.min(d.l, b.l); d.c = b.c; } else H2.push(Object.assign({}, b, { m })); }
+  for (const [B2, tf] of [[BF, 1], [H2, 120]]) assert.deepEqual(net(tout(frais({ HFQSessions: SC.HFQSessions }), g(B2, { tf })).Z), attendu(B2, []), 'Thanksgiving et lendemain, ' + tf + ' min');
+  // Same sessions moved to 22, 23, 24 and 28 December: the 24th ends at 13:15 ET, no gap, and the
+  // 25th is closed; the 23rd cut at 13:00 ET is a gap before the 24th.
+  const noel = { '2026-11-25': '2026-12-22', '2026-11-26': '2026-12-23', '2026-11-27': '2026-12-24', '2026-11-30': '2026-12-28' };
+  const BN = BF.map(b => Object.assign({}, b, { _date: noel[b._date] }));
+  assert.deepEqual(net(tout(frais({ HFQSessions: SC.HFQSessions }), g(BN)).Z), attendu(BN, [BN.findIndex(b => b._date === '2026-12-24')]), 'veille de Noël courte, 23/12 coupé');
   // RTH chart: 09:30 to 16:00 ET each day, nothing between sessions counts as a gap.
   const rth = bars.filter(b => b.m >= 930 && b.m < 1320).map(b => Object.assign({}, b, { m: b.m - 930 }));
   assert.deepEqual(zones(rth, defaut, { seance: 'rth' }), attendu(rth, []), 'graphe RTH');

@@ -1,7 +1,10 @@
 // Zones d'offre et de demande, modele base + depart (RBR, DBR, RBD, DBD) :
 // 1 a N bougies de base (corps au plus une part de leur range) suivies d'une
-// bougie de depart impulsive (range d'au moins k fois le range moyen, corps
-// au-dela de la meme part, cloture hors de la base). Depart haussier : zone de
+// jambe de depart : 1 a J bougies de meme sens, corps au-dela de la meme part,
+// dont la cloture s'eloigne de la base d'au moins k fois le range moyen (une
+// jambe de plusieurs bougies, 2026-12-09 : sur un graphe 2H, le depart d'une
+// zone tient souvent en deux bougies dont aucune, seule, ne suffit). La zone
+// nait a la bougie qui atteint ce seuil. Depart haussier : zone de
 // demande, du plus haut corps de la base a sa plus basse meche ; baissier :
 // zone d'offre, du plus bas corps a la plus haute meche. Zone prolongee
 // jusqu'a la premiere cloture au-dela de son bord distal ; touchee sans etre
@@ -19,12 +22,12 @@
 var TOL = 10;
 var BUDGET_MS = 4;
 
-var DESC = 'Zones d\'offre et de demande, modèle base + départ (RBR, DBR, RBD, DBD) : bougies de base suivies d\'une bougie de départ impulsive. Zone prolongée jusqu\'à la première clôture au-delà de son bord distal, atténuée une fois testée.';
-var DESC_EN = 'Supply and demand zones, base + departure model (RBR, DBR, RBD, DBD): base candles followed by an impulsive departure candle. A zone runs until the first close beyond its distal edge, dimmed once tested.';
+var DESC = 'Zones d\'offre et de demande, modèle base + départ (RBR, DBR, RBD, DBD) : bougies de base suivies d\'une jambe de départ impulsive. Zone prolongée jusqu\'à la première clôture au-delà de son bord distal, atténuée une fois testée.';
+var DESC_EN = 'Supply and demand zones, base + departure model (RBR, DBR, RBD, DBD): base candles followed by an impulsive departure leg. A zone runs until the first close beyond its distal edge, dimmed once tested.';
 var EN = {
   'Zones d\'offre et de demande':'Supply & Demand Zones', 'Période du range moyen':'Average range period',
   'Départ minimal (× range moyen)':'Minimum departure (× average range)', 'Corps de base maximal (% du range)':'Maximum base body (% of range)',
-  'Bougies de base au plus':'Maximum base candles', 'Couleur demande':'Demand color', 'Couleur offre':'Supply color',
+  'Bougies de base au plus':'Maximum base candles', 'Bougies de départ au plus':'Maximum departure candles', 'Couleur demande':'Demand color', 'Couleur offre':'Supply color',
   'Opacité des zones':'Zone opacity', 'Opacité des zones testées':'Tested zone opacity', 'Zones cassées':'Broken zones',
   'Type de motif':'Pattern type', 'Étiquettes d\'axe':'Axis labels', 'Légende':'Legend',
   'Zone de demande':'Demand zone', 'Zone d\'offre':'Supply zone', 'calcul en cours':'computing', 'masqué : lecture des trous en cours':'hidden: reading data gaps'
@@ -135,8 +138,16 @@ function ouvresEntre(a, b){
   return n;
 }
 // Fin de seance en minutes du graphe : 17:00 ET sur ETH, 16:00 sur RTH, 13:00 les jours ecourtes.
+// Le calendrier de TT n'ecourte que Thanksgiving : le lendemain (13:15 ET) et le 24 decembre
+// s'y ajoutent, sinon leur seance passe pour coupee (Black Friday du 27/11/2026, 2026-12-09).
+// ponytail: jours fixes du CME pour les indices ; le 3 juillet ecourte certaines annees n'y est pas.
+function ecourte(date){
+  var d = new Date(Date.parse(date)), an = d.getUTCFullYear(), F = feries(an).reduit;
+  if(F[date] || date.slice(5) === '12-24') return true;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && !!F[new Date(d.getTime() - 864e5).toISOString().slice(0, 10)];
+}
 function finSeance(g, date){
-  var court = !!feries(+String(date).slice(0, 4)).reduit[date];
+  var court = ecourte(String(date).slice(0, 10));
   return g.seance === 'rth' ? (court ? 210 : 390) : (court ? 1140 : 1380);
 }
 // Trou entre la barre p et la barre b (b comprise) : jour ouvre manquant, seance
@@ -172,28 +183,38 @@ function vie(b, i){
     if(z.t < 0 && (z.dem ? b.l <= z.hi : b.h >= z.lo)) z.t = i;
   }
 }
-function detecte(g, b, i, A, K, Q, M){
-  var R = b.h - b.l;
-  if(i - A < C.seg || !(R > 0) || base(b, Q) || R < K * (C.P[i] - C.P[i - A]) / A) return;
-  var a = i, j, x;
-  while(a - 1 >= C.seg && i - a <= M && base(g.barre(a - 1), Q)) a--;
-  // Base vide, trop longue, ou qui touche le dernier trou (son debut est inconnu).
-  if(a === i || i - a > M || a - 1 < C.seg) return;
-  var up = b.c > b.o, hi = -Infinity, lo = Infinity, ch = -Infinity, cl = Infinity;
-  for(j = a; j < i; j++){
-    x = g.barre(j);
-    hi = Math.max(hi, x.h); lo = Math.min(lo, x.l);
-    ch = Math.max(ch, x.o, x.c); cl = Math.min(cl, x.o, x.c);
+// Zone dont la jambe de depart atteint son seuil a la barre close k : pour
+// chaque debut s de jambe (s..k de meme sens, aucune bougie de base), base de 1
+// a M bougies avant s, cloture de k au-dela de la base d'au moins K fois le
+// range moyen des A barres avant s, seuil pas encore atteint avant k.
+function detecte(g, k, A, K, Q, M, J){
+  var bk = g.barre(k), up = bk.c > bk.o, s, j, x;
+  for(s = k; s > k - J && s - A >= C.seg; s--){
+    x = g.barre(s);
+    if(!(x.h - x.l > 0) || base(x, Q) || (x.c > x.o) !== up) return;
+    var a = s;
+    while(a - 1 >= C.seg && s - a <= M && base(g.barre(a - 1), Q)) a--;
+    // Base vide, trop longue, ou qui touche le dernier trou (son debut est inconnu).
+    if(a === s || s - a > M || a - 1 < C.seg) continue;
+    var hi = -Infinity, lo = Infinity, ch = -Infinity, cl = Infinity;
+    for(j = a; j < s; j++){
+      x = g.barre(j);
+      hi = Math.max(hi, x.h); lo = Math.min(lo, x.l);
+      ch = Math.max(ch, x.o, x.c); cl = Math.min(cl, x.o, x.c);
+    }
+    var seuil = K * (C.P[s] - C.P[s - A]) / A, ecart = function(c){ return up ? c - hi : lo - c; };
+    if(ecart(bk.c) < seuil) continue;
+    for(j = s; j < k && ecart(g.barre(j).c) < seuil; j++);
+    if(j < k) continue;
+    x = g.barre(a - 1);
+    var z = {a:a, d:s, k:k, hi:up ? ch : hi, lo:up ? lo : cl, dem:up, typ:(x.c > x.o ? 'R' : 'D') + 'B' + (up ? 'R' : 'D'), t:-1, f:-1, u:false};
+    C.Z.push(z); C.act.push(z);
   }
-  if(up ? b.c <= hi : b.c >= lo) return;
-  x = g.barre(a - 1);
-  var z = {a:a, d:i, hi:up ? ch : hi, lo:up ? lo : cl, dem:up, typ:(x.c > x.o ? 'R' : 'D') + 'B' + (up ? 'R' : 'D'), t:-1, f:-1, u:false};
-  C.Z.push(z); C.act.push(z);
 }
 function calcul(g, r){
   var n = g.n | 0, tf = dureeTf(g.tf);
-  var A = Math.max(1, Math.round(+r.atr) || 14), K = +r.depart || 1.5, Q = (+r.corps || 50) / 100, M = Math.max(1, Math.round(+r.baseMax) || 3);
-  var sig = [g.sym, g.tf, g.seance, A, K, Q, M].join('|');
+  var A = Math.max(1, Math.round(+r.atr) || 14), K = +r.depart || 1.5, Q = (+r.corps || 60) / 100, M = Math.max(1, Math.round(+r.baseMax) || 3);
+  var J = Math.max(1, Math.round(+r.jambe) || 3), sig = [g.sym, g.tf, g.seance, A, K, Q, M, J].join('|');
   if(!C || C.sig !== sig || n - 1 < C.k || (C.k > 0 && cleBarre(g.barre(C.k - 1)) !== C.der)) neuf(sig);
   var t0 = maintenant(), Td = {}, s0 = C.k, i;
   C.attente = false;
@@ -205,7 +226,7 @@ function calcul(g, r){
     if(saut === null){ C.attente = true; break; }
     if(trou || saut){ fermer(i - 1); C.seg = trou ? i + 1 : i; }
     C.P[i + 1] = C.P[i] + (trou ? 0 : b.h - b.l);
-    if(!trou){ vie(b, i); detecte(g, b, i, A, K, Q, M); }
+    if(!trou){ vie(b, i); detecte(g, i, A, K, Q, M, J); }
     C.k = i + 1; C.der = cleBarre(b);
   }
   C.pret = C.k >= n - 1;
@@ -222,8 +243,9 @@ HFQExt.etude({
   reglages:[
     {k:'atr',      label:'Période du range moyen',             type:'number', defaut:14, min:2, max:200, pas:1},
     {k:'depart',   label:'Départ minimal (× range moyen)',     type:'number', defaut:1.5, min:0.5, max:10, pas:0.1},
-    {k:'corps',    label:'Corps de base maximal (% du range)', type:'number', defaut:50, min:10, max:90, pas:5},
+    {k:'corps',    label:'Corps de base maximal (% du range)', type:'number', defaut:60, min:10, max:90, pas:5},
     {k:'baseMax',  label:'Bougies de base au plus',            type:'number', defaut:3, min:1, max:10, pas:1},
+    {k:'jambe',    label:'Bougies de départ au plus',          type:'number', defaut:3, min:1, max:10, pas:1},
     {k:'demandeC', label:'Couleur demande',                    type:'color',  defaut:'#26a69a'},
     {k:'offreC',   label:'Couleur offre',                      type:'color',  defaut:'#ef5350'},
     {k:'op',       label:'Opacité des zones',                  type:'number', defaut:0.25, min:0, max:1, pas:0.05},
