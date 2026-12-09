@@ -118,7 +118,7 @@ function trousTicks(g, date){
   return TROUS.J[date];
 }
 
-// Jours de fermeture complete du CME (HFQSessions.feriesUS) ; jours ecourtes : cloture a 13:00 ET.
+// Jours de fermeture complete du CME (HFQSessions.feriesUS) ; jours ecourtes : clotureCME.
 var FERIES = {};
 function feries(an){
   if(!FERIES[an]){
@@ -137,18 +137,28 @@ function ouvresEntre(a, b){
   for(d += 864e5; d < f; d += 864e5) if(ouvre(d)) n++;
   return n;
 }
-// Fin de seance en minutes du graphe : 17:00 ET sur ETH, 16:00 sur RTH, 13:00 les jours ecourtes.
-// Le calendrier de TT n'ecourte que Thanksgiving : le lendemain (13:15 ET) et le 24 decembre
-// s'y ajoutent, sinon leur seance passe pour coupee (Black Friday du 27/11/2026, 2026-12-09).
-// ponytail: jours fixes du CME pour les indices ; le 3 juillet ecourte certaines annees n'y est pas.
-function ecourte(date){
-  var d = new Date(Date.parse(date)), an = d.getUTCFullYear(), F = feries(an).reduit;
-  if(F[date] || date.slice(5) === '12-24') return true;
-  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && !!F[new Date(d.getTime() - 864e5).toISOString().slice(0, 10)];
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
+var REDUITS = {};
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
 }
+// Fin de seance en minutes du graphe : 17:00 ET sur ETH, 16:00 sur RTH, plus tot les jours ecourtes.
 function finSeance(g, date){
-  var court = ecourte(String(date).slice(0, 10));
-  return g.seance === 'rth' ? (court ? 210 : 390) : (court ? 1140 : 1380);
+  var c = clotureCME(date);
+  return g.seance === 'rth' ? (c !== null ? c - 570 : 390) : (c !== null ? c + 360 : 1380);
 }
 // Trou entre la barre p et la barre b (b comprise) : jour ouvre manquant, seance
 // coupee ou entamee en retard, ecart au-dela d'une barre ; sur ticks, volume ou

@@ -82,6 +82,24 @@ function ouvre(ms){
   }
   return !FERMES[an][d.toISOString().slice(0, 10)];
 }
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
+var REDUITS = {};
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
+}
 // Jours ouvres strictement entre deux dates de seance : une seance manque entre elles.
 function ouvresEntre(a, b){
   var d = Date.parse(String(a).slice(0, 10)), f = Date.parse(String(b).slice(0, 10)), n = 0;
@@ -195,6 +213,12 @@ function dateDe(b){ return String(b._date || b._sd || '').slice(0, 10); }
 // et deux barres ne s'ecartent pas de plus de P.tol minutes, sans barre de
 // comblement ; sur ticks, volume ou range (P.ticks), si aucun trou connu de
 // TT ne touche sa fenetre.
+// Fin d'une session en minutes du graphe, ramenee a la cloture anticipee du CME le jour ou
+// elle tombe avant (une session US un lendemain de Thanksgiving finit a 13:15 ET, pas 16:00).
+function fin(s, q, date, P){
+  var b = minute(s.b, P.dur), c = q ? null : clotureCME(date);
+  return c === null ? b : Math.min(b, (c - P.ouv + 1440) % 1440);
+}
 function lit(S, b, i, j, P){
   var date = dateDe(b) || aujourdhui();
   var F = S.F[date] || (S.F[date] = fenetres(date, P.ouv).sort(function(x, y){ return x.a - y.a; }));
@@ -210,7 +234,7 @@ function lit(S, b, i, j, P){
       if(!P.ticks && S.cour.b - S.cour.t > P.tol) S.cour.ok = false;
       S.L.push(S.cour);
     }
-    S.cour = {id:s.id, cle:cle, nom:s.nom, col:s.col, a:minute(s.a, P.dur), b:minute(s.b, P.dur), t:-1, ok:true,
+    S.cour = {id:s.id, cle:cle, nom:s.nom, col:s.col, a:minute(s.a, P.dur), b:fin(s, q, date, P), t:-1, ok:true,
       i0:-1, i1:-1, h:-Infinity, l:Infinity, o:NaN, c:NaN, sv:0, spv:0};
   }
   var c = S.cour;
