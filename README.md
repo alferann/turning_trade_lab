@@ -1,4 +1,4 @@
-<img src="docs/logo.png" alt="Logo de Turning Trade" width="96">
+<img src="assets/logo.png" alt="Logo de Turning Trade" width="96">
 
 # Turning Trade Lab
 
