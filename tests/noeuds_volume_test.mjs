@@ -26,12 +26,12 @@ const last = pleines[pleines.length - 1];
 
 // One context holds TT's contract and profile builder, the study, and a fake chart window.
 let horloge = 0;
-const ctx = { console, Date: { now: () => horloge } };
+const ctx = { console, Date: class extends Date { static now() { return horloge; } } };
 ctx.window = ctx;
 const defs = [];
 ctx.HFQExt = { etude(d) { defs.push(d); return true; } };
 const vc = vm.createContext(ctx);
-for (const f of ['hfq-contract.js', 'hfq-composite-vp.js']) vm.runInContext(fs.readFileSync(path.join(PAYLOAD, f), 'utf8'), vc);
+for (const f of ['hfq-sessions.js', 'hfq-contract.js', 'hfq-composite-vp.js']) vm.runInContext(fs.readFileSync(path.join(PAYLOAD, f), 'utf8'), vc);
 vm.runInContext(SRC, vc);
 const VP = ctx.HFQCompositeVP;
 assert.equal(defs.length, 1);
@@ -69,6 +69,14 @@ const dans = (z, p) => p > z.bas && p < z.haut;
   // A smooth single bell: one HVN, no LVN, no ledge, no shelf.
   const B = det(profil(gauss(100, [[50, 100, 12]])));
   assert.deepEqual([B.hvn.length, B.lvn.length, B.ledge.length, B.shelf.length], [1, 0, 0, 0], 'cloche lisse');
+}
+
+// 1b. A minor HVN between two big ones: each trough is judged against that neighbour, not against the big wall
+// behind it, so no row of an LVN zone is thicker than halfway up to the minor HVN.
+{
+  const v = gauss(140, [[25, 100, 6], [70, 30, 5], [115, 100, 6]]), N = det(profil(v));
+  assert.deepEqual([N.hvn.map(z => ligne(z.prix)), N.lvn.length], [[25, 70, 115], 2], 'trois HVN, deux LVN');
+  for (const z of N.lvn) v.forEach((x, i) => { if (dans(z, 5000 + i * 0.25)) assert.ok(x <= 18, 'LVN sous la mi-hauteur du HVN voisin, rangée ' + i + ' : ' + x.toFixed(1)); });
 }
 
 // 2. A flat block between thin tails: a ledge at each edge, one shelf over the block.
@@ -119,7 +127,8 @@ for (const s of db.sessions) for (const [nom, B] of [['ETH', s.bars], ['RTH', s.
   reels.push({ cle, rangees: P.prices.length, pas: P.tick, n: ['hvn', 'lvn', 'ledge', 'shelf'].map(t => N[t].length) });
 }
 assert.ok(reels.some(x => x.pas > 0.25), 'TT regroupe les rangées sur les grandes séances');
-assert.ok(reels.every(x => x.n[0] <= 10 && x.n[1] <= 8), 'pas de pluie de nœuds : ' + reels.map(x => x.n.join('/')).join(' '));
+// Ten HVN and eight LVN at most, or one per 25 rows on a very wide session (394 points on 2026-11-05).
+assert.ok(reels.every(x => x.n[0] <= Math.max(10, x.rangees / 25) && x.n[1] <= Math.max(8, x.rangees / 25)), 'pas de pluie de nœuds : ' + reels.map(x => x.n.join('/')).join(' '));
 
 // Fake chart: TT's panel API and the chart's bundle function, fed from the archive.
 const rec = [], appels = [];
@@ -262,7 +271,7 @@ const sierra = [pane('session', { title: 'Delta' }), pane('session', { title: 'V
   assert.equal(rec.length, 0, 'hors écran : rien');
 
   // Settings panel: one sub-section per node type, opened by a checkbox, colour last.
-  assert.deepEqual(Array.from(E.reglages.filter(x => x.type === 'check'), x => x.k), ['etiq', 'legende', 'hvn', 'lvn', 'ledge', 'shelf']);
+  assert.deepEqual(Array.from(E.reglages.filter(x => x.type === 'check'), x => x.k), ['etiq', 'axe', 'legende', 'hvn', 'lvn', 'ledge', 'shelf']);
   for (const t of ['hvn', 'lvn', 'ledge', 'shelf']) {
     const i = E.reglages.findIndex(x => x.k === t), j = E.reglages.findIndex(x => x.k === t + 'C');
     assert.ok(j > i && E.reglages.slice(i + 1, j).every(x => x.type === 'number'), 'sous-section ' + t);
@@ -352,6 +361,17 @@ const sierra = [pane('session', { title: 'Delta' }), pane('session', { title: 'V
   assert.deepEqual(etat(coupee, CMP), [['CMP 90', 2]], 'séance tronquée avant le composite');
   jours = { days: 90, daysAsked: 90, dateFrom: '2026-10-13' };
   assert.deepEqual(etat(trois([], [], [561, 900]), CMP), [['CMP 90', COMPOSITE + ' (2026-10-15)']], 'séance en cours prise en cours');
+  // CME early closes: 13:00 ET on Thanksgiving (last minute 1139), 13:15 the day after and on Dec 24. The session is
+  // whole up to there, on two-hour candles too (last one at 1080); cut in the morning, it still masks the composite.
+  const unite = (B, pas) => B.filter(b => b.m % pas === 0);
+  jours = { days: 90, daysAsked: 90, dateFrom: '2026-11-25' };
+  for (const pas of [1, 120]) {
+    const fetes = fin => unite(seance('2026-11-25').concat(seance('2026-11-26', 0, fin), seance('2026-11-27', 0, 1154), seance('2026-11-30', 0, 900)), pas);
+    assert.deepEqual(etat(fetes(1139), CMP), [['CMP 90', 2]], 'Thanksgiving et lendemain entiers, unité ' + pas);
+    assert.deepEqual(etat(fetes(817), CMP), [['CMP 90', COMPOSITE + ' (2026-11-26)']], 'Thanksgiving coupé, unité ' + pas);
+    assert.deepEqual(etat(unite(seance('2026-12-23').concat(seance('2026-12-24', 0, 1154), seance('2026-12-28', 0, 900)), pas), CMP), [['CMP 90', 2]], '24 décembre entier, unité ' + pas);
+  }
+  jours = { days: 90, daysAsked: 90, dateFrom: '2026-10-13' };
   // A day TT fills with a blank is not one of the chart's sessions: the composite takes its days elsewhere.
   assert.deepEqual(etat(trou, CMP), [['CMP 90', 2]], 'bloc de comblement hors du composite');
   // Footprint: past days come from TT's daily archive, only the session in progress is checked.

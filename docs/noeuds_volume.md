@@ -16,7 +16,7 @@ Les panneaux de profil de volume de Turning Trade (SVP pour la séance, CVP pour
 
 **HVN.** Un sommet local dont la proéminence, sa hauteur au-dessus du plus haut des deux cols qui le séparent d'un sommet plus haut, atteint X % du volume du POC. La zone va jusqu'à mi-proéminence, à travers les petites bosses, sans passer le col qui la sépare d'un autre HVN ni atteindre un LVN.
 
-**LVN.** Un creux local dont les deux murs, le plus haut volume de chaque côté avant de retomber sous le creux, valent au moins M fois le creux, avec au moins 10 % du volume du POC d'écart. La zone va jusqu'à mi-profondeur, avec les mêmes bornes. Une plage de prix sans aucun volume est le LVN par excellence.
+**LVN.** Un creux local dont les deux murs, le plus haut volume de chaque côté avant de retomber sous le creux, valent au moins M fois le creux, avec au moins 10 % du volume du POC d'écart. La zone va jusqu'à mi-profondeur, avec les mêmes bornes ; à côté d'un HVN plus bas que le mur, la profondeur se compte sur ce HVN voisin. Une plage de prix sans aucun volume est le LVN par excellence.
 
 **Ledge.** À chaque limite entre deux rangées, le volume moyen des k rangées de dessous contre celui des k rangées de dessus. Ledge quand le côté épais vaut au moins R fois le côté mince et porte au moins 25 % du volume de la rangée la plus chargée ; on garde le meilleur rapport à k rangées près. *Ledge haut* : l'épais est dessous, le profil s'amincit au-dessus. *Ledge bas* : l'inverse.
 
@@ -89,7 +89,7 @@ Turning Trade's volume profile panels (SVP for the session, CVP for the visible 
 
 **HVN.** A local peak whose prominence, its height above the higher of the two cols separating it from a higher peak, reaches X % of the POC volume. The zone runs to half prominence, through minor bumps, without crossing the col to another HVN or reaching an LVN.
 
-**LVN.** A local trough whose two walls, the highest volume on each side before falling back below the trough, are at least M times the trough, at least 10 % of the POC volume above it. The zone runs to half depth, with the same bounds. A price range with no volume at all is the LVN par excellence.
+**LVN.** A local trough whose two walls, the highest volume on each side before falling back below the trough, are at least M times the trough, at least 10 % of the POC volume above it. The zone runs to half depth, with the same bounds; next to an HVN lower than the wall, depth is measured against that neighbouring HVN. A price range with no volume at all is the LVN par excellence.
 
 **Ledge.** At each boundary between two rows, the mean volume of the k rows below against the k rows above. A ledge when the thick side is at least R times the thin side and carries at least 25 % of the busiest row's volume; the best ratio within k rows is kept. *Upper ledge*: thick below, the profile thins out above. *Lower ledge*: the reverse.
 

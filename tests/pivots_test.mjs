@@ -35,19 +35,22 @@ const g = (B = bars, seance = 'eth', premiere = B.length - 300) => ({ n: B.lengt
 const proche = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ' : ' + a + ' vs ' + b);
 const hlc = bs => ({ H: Math.max(...bs.map(b => b.h)), L: Math.min(...bs.map(b => b.l)), C: bs[bs.length - 1].c, O: bs[0].o });
 const prix = niv => Object.fromEntries(niv.map(([n, p]) => [n, p]));
-// Same rule as the study on a one-minute ETH session: bars from the first hour to 4 h before 17:00 ET.
-const complete = bs => bs.length > 0 && bs[0].m <= 60 && bs[bs.length - 1].m >= 1380 - 240;
+// End of an ETH session in chart minutes: 13:00 ET on the CME's reduced days (feriesUS type `reduit`, Thanksgiving), else 17:00 ET.
+const reduits = new Set([...new Set(db.sessions.map(s => +s.date.slice(0, 4)))].flatMap(an => Array.from(HFQSessions.feriesUS(an)).filter(f => f.type === 'reduit').map(f => f.date)));
+const finETH = date => reduits.has(date) ? 1140 : 1380;
+// Same rule as the study on a one-minute ETH session: bars from the first hour to 4 h before its end.
+const complete = s => s.bars.length > 0 && s.bars[0].m <= 60 && s.bars[s.bars.length - 1].m >= finETH(s.date) - 240;
 const rthDe = s => s.bars.filter(b => b.m >= 930 && b.m < 1320);
 const completeRth = bs => bs.length > 0 && bs[0].m <= 930 + 60 && bs[bs.length - 1].m >= 1320 - 240;
 // No weekday strictly between two session dates: the previous session is the previous weekday.
 const contigus = (a, b) => { for (let d = new Date(a + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1) < new Date(b + 'T00:00:00Z');) if (d.getUTCDay() % 6) return false; return true; };
-const veille = k => k > 0 && complete(db.sessions[k - 1].bars) && contigus(db.sessions[k - 1].date, db.sessions[k].date);
+const veille = k => k > 0 && complete(db.sessions[k - 1]) && contigus(db.sessions[k - 1].date, db.sessions[k].date);
 // Last archive session of at least 300 bars (the drawing cases frame its last 300 bars and expect one day) whose
 // previous one is the previous weekday and covers its session (and its RTH window): the reference day below.
 const K = db.sessions.findLastIndex((s, k) => s.bars.length >= 300 && veille(k) && completeRth(rthDe(db.sessions[k - 1])));
 assert.ok(K > 0, 'une séance de l\'archive avec une veille complète');
-const finK = db.sessions.slice(0, K + 1).reduce((n, s) => n + s.bars.length, 0);
-const barsK = bars.slice(0, finK);
+// That day and its previous session only: with the whole archive, a complete previous week or month would draw too.
+const barsK = bars.filter(b => b._date === db.sessions[K - 1].date || b._date === db.sessions[K].date), finK = barsK.length;
 
 // 1. Formulas, by hand for H 110, L 90, C 105, O 95.
 {

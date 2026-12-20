@@ -22,6 +22,10 @@ const last = db.sessions[db.sessions.length - 1], iLast = bars.length - last.bar
 const kPlein = db.sessions.findLastIndex(s => s.bars.some(b => b.m >= 1320)), plein = db.sessions[kPlein];
 const iPlein = bars.findIndex(b => b._date === plein.date), BP = bars.slice(0, iPlein + plein.bars.length);
 
+// End of an ETH session in chart minutes: 13:00 ET on the CME's reduced days (feriesUS type `reduit`, Thanksgiving), else 17:00 ET.
+const reduits = new Set([...new Set(db.sessions.map(s => +s.date.slice(0, 4)))].flatMap(an => Array.from(HFQSessions.feriesUS(an)).filter(f => f.type === 'reduit').map(f => f.date)));
+const finETH = date => reduits.has(date) ? 1140 : 1380;
+
 // Each context gets its own study instances; `extra` adds globals such as HFQSessionsMonde.
 const charger = (extra = {}) => { const defs = []; vm.runInContext(SRC, vm.createContext(Object.assign({ HFQExt: { etude(d) { defs.push(d); return true; } }, console, performance, HFQSessions }, extra))); return defs; };
 const defs = charger();
@@ -94,11 +98,11 @@ const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < 
 
 // 3. Week and month on real ES: the sessions of the last one's ISO week and month; partial when the chart
 // starts inside them. A previous period that is partial, or incomplete (a session joined late or cut more than
-// 4 h before the close, a weekday without a session, as the archive may hold: a missing business day is missing
-// data since 2026-10-27, the archive has no CME closure in these weeks), is left out.
+// 4 h before its close, 13:00 ET on a reduced day, or a weekday without a session, as the archive may hold: a
+// missing business day is missing data since 2026-10-27), is left out.
 {
   const partiel = (T, S) => !E.outils.premierOuvre(T, S[0].date) || S[0].bars[0].m >= 60 ? S[0].date : null;
-  const entiere = (T, S) => !partiel(T, S) && S.every((s, i) => s.bars[0].m < 60 && s.bars.at(-1).m >= 1140 && (!i || !manquent(S[i - 1].date, s.date)));
+  const entiere = (T, S) => !partiel(T, S) && S.every((s, i) => s.bars[0].m < 60 && s.bars.at(-1).m >= finETH(s.date) - 240 && (!i || !manquent(S[i - 1].date, s.date)));
   for (const [T, cle] of [['sem', sem], ['mois', d => d.slice(0, 7)]]) {
     const S = db.sessions.filter(s => cle(s.date) === cle(last.date)), R = cour(g(), avec({ periode: T }));
     egal(R, reference(S.flatMap(s => s.bars)), T + ' : ' + S.length + ' séances');
@@ -136,11 +140,11 @@ const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < 
     for (const [t, e] of Object.entries(plat(R))) { const s = total[t] ||= [0, 0]; s[0] += e[0]; s[1] += e[1]; }
   }
   assert.deepEqual(total, reference(plein.bars, m => m < 1320), 'Asie + Europe + US = séance sans sa dernière heure');
-  // Previous sessions keep their own window; a recording cut before 09:30 has no RTH, one cut during it (last
-  // RTH bar more than an hour before 16:00 and before 13:00) is left out.
+  // The last nine previous sessions keep their own window; a recording cut before 09:30 has no RTH, one cut during
+  // it (last RTH bar more than 4 h before the session's end) is left out.
   const prec = complet(g(BP, { premiere: 0 }), avec({ periode: 'us', hist: 9 })).prec;
   const touchent = db.sessions.slice(0, kPlein).filter(s => s.bars.some(b => fen.us(b.m)));
-  const avecRTH = touchent.filter(s => { const U = s.bars.filter(b => fen.us(b.m)); return U[0].m < 990 && U.at(-1).m >= 1140; });
+  const avecRTH = touchent.slice(-9).filter(s => { const U = s.bars.filter(b => fen.us(b.m)); return U[0].m < 990 && U.at(-1).m >= finETH(s.date) - 240; });
   assert.equal(prec.length, avecRTH.length, 'une RTH par séance précédente qui l\'a entière');
   prec.forEach((R, k) => egal(R, reference(avecRTH[k].bars, fen.us), 'RTH du ' + avecRTH[k].date));
   // Before 09:30 the last US session is the previous one; Europe is already today's.

@@ -176,6 +176,9 @@ function detecter(P, r){
       var w = C[c + d];
       if(!w) continue;
       var bord = w.i;
+      // Un creux se juge contre le HVN voisin, pas contre un mur plus haut
+      // derriere lui : sinon la zone avale des rangees plus epaisses que ce HVN.
+      if(!o.hvn && w.hvn) o.seuil = Math.min(o.seuil, s[o.i] + (s[w.i] - s[o.i]) / 2);
       if(w.hvn === o.hvn) for(bord = o.i + d, j = bord; j !== w.i; j += d) if(o.hvn ? s[j] < s[bord] : s[j] > s[bord]) bord = j;
       lim[(d + 1) / 2] = bord - d;
     }
@@ -262,13 +265,37 @@ var DETECTION = ['lissage', 'hvnProm', 'lvnMur', 'ledgeRatio', 'ledgeK', 'shelfM
 function suite(p, b){ return !!(p && b) && (b._date != null ? b._date === p._date : +b.m >= +p.m); }
 function debut(g, i){ while(i > 0 && suite(g.barre(i - 1), g.barre(i))) i--; return i; }
 
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
+var REDUITS = {};
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
+}
+// Fin de la seance qui porte la barre b, en minutes du graphe : 18:00 ET y vaut 0 sur ETH, 09:30 sur RTH.
+function finSeance(g, b){
+  var rth = g.seance === 'rth', c = clotureCME(b._date || b._sd || '');
+  return c === null ? (rth ? DUREE.rth : DUREE.eth) : rth ? c - 570 : c + 360;
+}
+
 // Vrai si la seance [a, z] est chargee en entier : premiere barre dans l'heure
 // qui suit l'ouverture et, si une seance la suit, derniere barre a moins de 4 h
 // de la fin. Le bloc dont TT comble un jour absent est une seance a part, toute
 // a la minute 0 : il echoue sur la fin. Pas de test de `_trou` dans la seance :
 // en rejeu, TT le pose sur la barre en cours.
 function entiere(g, a, z){
-  return +g.barre(a).m <= MARGE[0] && (z === (g.n | 0) - 1 || +g.barre(z).m >= (DUREE[g.seance] || DUREE.eth) - MARGE[1]);
+  return +g.barre(a).m <= MARGE[0] && (z === (g.n | 0) - 1 || +g.barre(z).m >= finSeance(g, g.barre(z)) - MARGE[1]);
 }
 
 // Seance du profil SVP : celle de la derniere barre a l'ecran, comme TT. Le
