@@ -1,3 +1,5 @@
+<img src="assets/logo.png" alt="Logo de Turning Trade" width="96">
+
 # Turning Trade Lab
 
 Études tierces pour [Turning Trade](https://turningtrade.com) et leurs bancs d'essai.
@@ -5,6 +7,8 @@
 Cette branche, `dev`, est le labo : toutes les études, y compris celles en cours. La branche `main` ne porte que les études publiées, avec un README d'installation en français et en anglais.
 
 > Projet personnel, sans lien avec l'éditeur de Turning Trade. Les études aident à lire le marché ; ce ne sont pas des conseils d'investissement, elles ne sont pas parfaites et ne remplacent jamais votre jugement.
+>
+> Le logo est celui de [Turning Trade](https://turningtrade.com). Il appartient à son éditeur et n'est pas couvert par la licence de ce dépôt.
 
 ## Contenu
 
