@@ -501,13 +501,14 @@ function tapeReelle(sym, date) {
   ({ prix, cvd } = charger()); surch = {};
   const ctx = { save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, rect() {}, fillRect() {}, setLineDash() {}, arc() {}, closePath() {}, fillText() {}, measureText: () => ({ width: 10 }) };
   assert.ok(!cvd.sousGraphe.lignes, 'pas de ligne fixe tracée par hfq-ext.js');
+  // 120-bar screens across the archive, not only its end: the last session may stay around zero.
   let essais = 0;
   for (let prem = N - 120; prem > 300 && essais < 3; prem -= 700) {
     let rec = [], vus = [];
     demandes = 1;
     for (let k = 0; demandes && k < 50; k++) {
       demandes = 0; rec = []; vus = [];
-      cvd.dessine(Object.assign(g(bars, prem, N - 1, rec), { ctx, min: -1e7, max: 1e7, y: v => (vus.push(v), v) }), Object.assign(defaut(cvd), { style: 'ligne' }));
+      cvd.dessine(Object.assign(g(bars, prem, prem + 119, rec), { ctx, min: -1e7, max: 1e7, y: v => (vus.push(v), v) }), Object.assign(defaut(cvd), { style: 'ligne' }));
     }
     const ligne = rec.find(x => x.k === 'trait' && x.o.couleur === defaut(cvd).ccvd).p.filter(p => isFinite(p[0])).map(p => p[1]);
     const lo = Math.min(...ligne), hi = Math.max(...ligne);
