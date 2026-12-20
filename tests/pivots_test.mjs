@@ -306,6 +306,19 @@ const de = (B, f) => hlc(B.filter(f));
   assert.equal(E.calcul(Object.assign(g(court(B, '2026-09-08'), 'eth', 0), { sym: 'LD2' }), defaut).sem.find(w => w.cle === w38).niv, null, 'jour ordinaire fini à 12:59 ET : semaine masquée');
 }
 
+// 6d. CME early closes on two-hour candles: 13:00 ET on Thanksgiving, 13:15 the day after and on Dec 24 (Dec 25 is
+// closed), so the last candle opens at minute 1080. The session is whole; an ordinary day ending there is cut.
+{
+  const deuxH = (dates, fins) => minutes(dates).filter(b => b.m % 120 === 0 && b.m < (fins[b._date] || 1380));
+  const lit = (B, sym) => { const P = E.calcul(Object.assign(g(B, 'eth', 0), { sym, tf: 120 }), defaut); return { jour: d => P.jour.find(p => p.date === d).niv, sem: d => P.sem.find(p => p.cle === E.outils.semaine(d)).niv }; };
+  const nov = jours('2026-11-16', '2026-12-01'), fetes = { '2026-11-26': 1140, '2026-11-27': 1155 };
+  const N2 = lit(deuxH(nov, fetes), 'EC1'), D2 = lit(deuxH(jours('2026-12-14', '2026-12-29').filter(d => d !== '2026-12-25'), { '2026-12-24': 1155 }), 'EC2');
+  assert.ok(N2.jour('2026-11-27') && N2.jour('2026-11-30') && N2.sem('2026-11-30'), 'Thanksgiving et lendemain en 2H : pivots du jour et de la semaine suivante');
+  assert.ok(D2.jour('2026-12-28') && D2.sem('2026-12-28'), '24 décembre en 2H : pivots du 28 et de sa semaine');
+  const X2 = lit(deuxH(nov, Object.assign({ '2026-11-24': 1155 }, fetes)), 'EC3');
+  assert.ok(X2.jour('2026-11-25') === null && X2.sem('2026-11-30') === null, 'jour ordinaire coupé à 13:15 en 2H : masqué');
+}
+
 // 7. Completion from the files: a tick chart holding only its last sessions gets the previous day, week
 //    and month from the candles' minute file, then from the hub's per-day gzip archive for older days;
 //    masked while a file is in flight, and when a day is missing or incomplete there.

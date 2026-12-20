@@ -70,11 +70,32 @@ function seances(g){
   return out;
 }
 
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
+var REDUITS = {};
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
+}
+
 // Vrai si les barres de la seance s entre les minutes a et z couvrent cette
 // fenetre : la premiere dans l'heure qui suit a, aucune barre de comblement
-// et, pour une fenetre close, la derniere a moins de 4 h de z.
+// et, pour une fenetre close, la derniere a moins de 4 h de z, ramene a la
+// cloture anticipee du CME : Thanksgiving s'arrete a la minute 1139.
 function couvre(g, s, a, z, close){
-  var m0 = null, m1 = null;
+  var m0 = null, m1 = null, b0 = close && g.barre(s.deb), c = b0 ? clotureCME(b0._date || b0._sd || '') : null;
+  if(c !== null) z = Math.min(z, g.seance === 'eth' ? c + 360 : c - 570);
   for(var i = s.deb; i <= s.fin; i++){
     var b = g.barre(i), m = b ? +b.m : NaN;
     if(!(m >= a && m < z)) continue;
