@@ -173,6 +173,14 @@ const hist = (bs) => { const vol = new Map(); let sv = 0; for (const b of bs) fo
   absent(noms(coupe), ['PDH', 'PDL', 'PDC', 'PP', 'R1', 'pdPOC', 'wVWAP'], 'veille coupée');
   absent(noms(coupe, Object.assign({}, defaut, { pdRth: false })), ['PDH', 'PP'], 'veille coupée, séance entière');
   present(noms(coupe), ['DVWAP', 'RTHPOC', 'wPP'], 'veille coupée');
+  // CME early closes on two-hour candles: 13:00 ET on Thanksgiving, 13:15 the day after and on Dec 24 (Dec 25 is
+  // closed), so the last candle opens at minute 1080. The session is whole; an ordinary day ending there is cut.
+  const deuxH = (dates, fins) => aplat(dates.map((date, k) => ({ date, bars: R7[k % R7.length].bars.filter(b => b.m % 120 === 0 && b.m < (fins[date] || 1380)) })));
+  const entiere = Object.assign({}, defaut, { pdRth: false }), N48 = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27'], fetes = { '2026-11-26': 1140, '2026-11-27': 1155 };
+  present(noms(deuxH([...N48, '2026-11-30'], fetes), entiere), ['PDH', 'PP', 'wPP'], 'lendemain de Thanksgiving en 2H');
+  present(noms(deuxH(N48, fetes), entiere), ['PDH', 'PP', 'wVWAP'], 'Thanksgiving en 2H');
+  present(noms(deuxH(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28'], { '2026-12-24': 1155 }), entiere), ['PDH', 'PP', 'wPP'], '24 décembre en 2H');
+  absent(noms(deuxH(N48.slice(0, 3), { '2026-11-24': 1155 }), entiere), ['PDH', 'PP', 'wVWAP'], 'jour ordinaire coupé à 13:15 en 2H');
   // Previous session missing: the session before is not the previous business day.
   absent(noms(aplat(sessions.filter((s, k) => k !== 5))), ['PDH', 'PP', 'pdPOC', 'wVWAP'], 'veille absente');
   // Week loaded from its Tuesday, or with a missing Wednesday: no weekly pivots.

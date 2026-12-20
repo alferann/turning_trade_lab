@@ -225,21 +225,30 @@ function ouvre(ms){
   return !FERMES[an][d.toISOString().slice(0, 10)];
 }
 
-// Fin de seance en minutes depuis l'ouverture : la cloture normale `dur`, ou
-// 13:00 ET les jours de seance ecourtee du CME (type `reduit` de
-// HFQSessions.feriesUS : Labor Day, Thanksgiving...), minute 1140 sur ETH,
-// 210 sur RTH (2026-11-04 : le Labor Day fini a 12:59 ET passait pour une
-// seance incomplete et masquait septembre).
-// ponytail: 13:00 ET pour tous les jours ecourtes ; les veilles de fete qui
-// ferment a 13:15 restent dans la marge de 4 h.
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
 var REDUITS = {};
-function finSeance(date, dur){
-  var an = String(date).slice(0, 4);
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
   if(!REDUITS[an]){
     REDUITS[an] = {};
     try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
   }
-  return REDUITS[an][String(date).slice(0, 10)] ? Math.min(dur, dur <= 390 ? 210 : 1140) : dur;
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
+}
+// Fin de seance en minutes depuis l'ouverture : `dur`, ou la cloture anticipee du CME, minute 1140 ou
+// 1155 sur ETH, 210 ou 225 sur RTH. Sans elle, la marge de 4 h masquait le Labor Day (2026-11-04), puis
+// en 45 min, 2H et 4H le lendemain de Thanksgiving et le 24 decembre (2026-12-20).
+function finSeance(date, dur){
+  var c = clotureCME(date);
+  return c === null ? dur : Math.min(dur, dur <= 390 ? c - 570 : c + 360);
 }
 
 // Vrai si la date est le premier jour ouvre de sa semaine ou de son mois.

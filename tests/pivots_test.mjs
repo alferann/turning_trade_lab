@@ -35,19 +35,22 @@ const g = (B = bars, seance = 'eth', premiere = B.length - 300) => ({ n: B.lengt
 const proche = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ' : ' + a + ' vs ' + b);
 const hlc = bs => ({ H: Math.max(...bs.map(b => b.h)), L: Math.min(...bs.map(b => b.l)), C: bs[bs.length - 1].c, O: bs[0].o });
 const prix = niv => Object.fromEntries(niv.map(([n, p]) => [n, p]));
-// Same rule as the study on a one-minute ETH session: bars from the first hour to 4 h before 17:00 ET.
-const complete = bs => bs.length > 0 && bs[0].m <= 60 && bs[bs.length - 1].m >= 1380 - 240;
+// End of an ETH session in chart minutes: 13:00 ET on the CME's reduced days (feriesUS type `reduit`, Thanksgiving), else 17:00 ET.
+const reduits = new Set([...new Set(db.sessions.map(s => +s.date.slice(0, 4)))].flatMap(an => Array.from(HFQSessions.feriesUS(an)).filter(f => f.type === 'reduit').map(f => f.date)));
+const finETH = date => reduits.has(date) ? 1140 : 1380;
+// Same rule as the study on a one-minute ETH session: bars from the first hour to 4 h before its end.
+const complete = s => s.bars.length > 0 && s.bars[0].m <= 60 && s.bars[s.bars.length - 1].m >= finETH(s.date) - 240;
 const rthDe = s => s.bars.filter(b => b.m >= 930 && b.m < 1320);
 const completeRth = bs => bs.length > 0 && bs[0].m <= 930 + 60 && bs[bs.length - 1].m >= 1320 - 240;
 // No weekday strictly between two session dates: the previous session is the previous weekday.
 const contigus = (a, b) => { for (let d = new Date(a + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1) < new Date(b + 'T00:00:00Z');) if (d.getUTCDay() % 6) return false; return true; };
-const veille = k => k > 0 && complete(db.sessions[k - 1].bars) && contigus(db.sessions[k - 1].date, db.sessions[k].date);
+const veille = k => k > 0 && complete(db.sessions[k - 1]) && contigus(db.sessions[k - 1].date, db.sessions[k].date);
 // Last archive session of at least 300 bars (the drawing cases frame its last 300 bars and expect one day) whose
 // previous one is the previous weekday and covers its session (and its RTH window): the reference day below.
 const K = db.sessions.findLastIndex((s, k) => s.bars.length >= 300 && veille(k) && completeRth(rthDe(db.sessions[k - 1])));
 assert.ok(K > 0, 'une séance de l\'archive avec une veille complète');
-const finK = db.sessions.slice(0, K + 1).reduce((n, s) => n + s.bars.length, 0);
-const barsK = bars.slice(0, finK);
+// That day and its previous session only: with the whole archive, a complete previous week or month would draw too.
+const barsK = bars.filter(b => b._date === db.sessions[K - 1].date || b._date === db.sessions[K].date), finK = barsK.length;
 
 // 1. Formulas, by hand for H 110, L 90, C 105, O 95.
 {
@@ -301,6 +304,19 @@ const de = (B, f) => hlc(B.filter(f));
   const B = synth(jours('2026-09-01', '2026-09-14')), w38 = E.outils.semaine('2026-09-14');
   assert.ok(E.calcul(Object.assign(g(court(B, '2026-09-07'), 'eth', 0), { sym: 'LD1' }), defaut).sem.find(w => w.cle === w38).niv, 'Labor Day fini à 12:59 ET : semaine 37 complète, pivots de la 38');
   assert.equal(E.calcul(Object.assign(g(court(B, '2026-09-08'), 'eth', 0), { sym: 'LD2' }), defaut).sem.find(w => w.cle === w38).niv, null, 'jour ordinaire fini à 12:59 ET : semaine masquée');
+}
+
+// 6d. CME early closes on two-hour candles: 13:00 ET on Thanksgiving, 13:15 the day after and on Dec 24 (Dec 25 is
+// closed), so the last candle opens at minute 1080. The session is whole; an ordinary day ending there is cut.
+{
+  const deuxH = (dates, fins) => minutes(dates).filter(b => b.m % 120 === 0 && b.m < (fins[b._date] || 1380));
+  const lit = (B, sym) => { const P = E.calcul(Object.assign(g(B, 'eth', 0), { sym, tf: 120 }), defaut); return { jour: d => P.jour.find(p => p.date === d).niv, sem: d => P.sem.find(p => p.cle === E.outils.semaine(d)).niv }; };
+  const nov = jours('2026-11-16', '2026-12-01'), fetes = { '2026-11-26': 1140, '2026-11-27': 1155 };
+  const N2 = lit(deuxH(nov, fetes), 'EC1'), D2 = lit(deuxH(jours('2026-12-14', '2026-12-29').filter(d => d !== '2026-12-25'), { '2026-12-24': 1155 }), 'EC2');
+  assert.ok(N2.jour('2026-11-27') && N2.jour('2026-11-30') && N2.sem('2026-11-30'), 'Thanksgiving et lendemain en 2H : pivots du jour et de la semaine suivante');
+  assert.ok(D2.jour('2026-12-28') && D2.sem('2026-12-28'), '24 décembre en 2H : pivots du 28 et de sa semaine');
+  const X2 = lit(deuxH(nov, Object.assign({ '2026-11-24': 1155 }, fetes)), 'EC3');
+  assert.ok(X2.jour('2026-11-25') === null && X2.sem('2026-11-30') === null, 'jour ordinaire coupé à 13:15 en 2H : masqué');
 }
 
 // 7. Completion from the files: a tick chart holding only its last sessions gets the previous day, week

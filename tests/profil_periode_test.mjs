@@ -22,6 +22,10 @@ const last = db.sessions[db.sessions.length - 1], iLast = bars.length - last.bar
 const kPlein = db.sessions.findLastIndex(s => s.bars.some(b => b.m >= 1320)), plein = db.sessions[kPlein];
 const iPlein = bars.findIndex(b => b._date === plein.date), BP = bars.slice(0, iPlein + plein.bars.length);
 
+// End of an ETH session in chart minutes: 13:00 ET on the CME's reduced days (feriesUS type `reduit`, Thanksgiving), else 17:00 ET.
+const reduits = new Set([...new Set(db.sessions.map(s => +s.date.slice(0, 4)))].flatMap(an => Array.from(HFQSessions.feriesUS(an)).filter(f => f.type === 'reduit').map(f => f.date)));
+const finETH = date => reduits.has(date) ? 1140 : 1380;
+
 // Each context gets its own study instances; `extra` adds globals such as HFQSessionsMonde.
 const charger = (extra = {}) => { const defs = []; vm.runInContext(SRC, vm.createContext(Object.assign({ HFQExt: { etude(d) { defs.push(d); return true; } }, console, performance, HFQSessions }, extra))); return defs; };
 const defs = charger();
@@ -89,15 +93,16 @@ assert.equal(E.outils.pasAuto('NQZ6', 0.5), 2, 'pas auto suit le tick');
   assert.ok(R80.vah - R80.val > R.vah - R.val, 'VA 80 % plus large');
 }
 
-// Weekdays strictly between two dates: one without a session passes for a holiday, two make a hole.
+// Weekdays strictly between two dates without a session.
 const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < Date.parse(b); d += 864e5) if (new Date(d).getUTCDay() % 6) n++; return n; };
 
 // 3. Week and month on real ES: the sessions of the last one's ISO week and month; partial when the chart
 // starts inside them. A previous period that is partial, or incomplete (a session joined late or cut more than
-// 4 h before the close, two weekdays without a session, as the archive may hold), is left out.
+// 4 h before its close, 13:00 ET on a reduced day, or a weekday without a session, as the archive may hold: a
+// missing business day is missing data since 2026-10-27), is left out.
 {
   const partiel = (T, S) => !E.outils.premierOuvre(T, S[0].date) || S[0].bars[0].m >= 60 ? S[0].date : null;
-  const entiere = (T, S) => !partiel(T, S) && S.every((s, i) => s.bars[0].m < 60 && s.bars.at(-1).m >= 1140 && (!i || manquent(S[i - 1].date, s.date) <= 1));
+  const entiere = (T, S) => !partiel(T, S) && S.every((s, i) => s.bars[0].m < 60 && s.bars.at(-1).m >= finETH(s.date) - 240 && (!i || !manquent(S[i - 1].date, s.date)));
   for (const [T, cle] of [['sem', sem], ['mois', d => d.slice(0, 7)]]) {
     const S = db.sessions.filter(s => cle(s.date) === cle(last.date)), R = cour(g(), avec({ periode: T }));
     egal(R, reference(S.flatMap(s => s.bars)), T + ' : ' + S.length + ' séances');
@@ -135,11 +140,11 @@ const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < 
     for (const [t, e] of Object.entries(plat(R))) { const s = total[t] ||= [0, 0]; s[0] += e[0]; s[1] += e[1]; }
   }
   assert.deepEqual(total, reference(plein.bars, m => m < 1320), 'Asie + Europe + US = séance sans sa dernière heure');
-  // Previous sessions keep their own window; a recording cut before 09:30 has no RTH, one cut during it (last
-  // RTH bar more than an hour before 16:00 and before 13:00) is left out.
+  // The last nine previous sessions keep their own window; a recording cut before 09:30 has no RTH, one cut during
+  // it (last RTH bar more than 4 h before the session's end) is left out.
   const prec = complet(g(BP, { premiere: 0 }), avec({ periode: 'us', hist: 9 })).prec;
   const touchent = db.sessions.slice(0, kPlein).filter(s => s.bars.some(b => fen.us(b.m)));
-  const avecRTH = touchent.filter(s => { const U = s.bars.filter(b => fen.us(b.m)); return U[0].m < 990 && U.at(-1).m >= 1140; });
+  const avecRTH = touchent.slice(-9).filter(s => { const U = s.bars.filter(b => fen.us(b.m)); return U[0].m < 990 && U.at(-1).m >= finETH(s.date) - 240; });
   assert.equal(prec.length, avecRTH.length, 'une RTH par séance précédente qui l\'a entière');
   prec.forEach((R, k) => egal(R, reference(avecRTH[k].bars, fen.us), 'RTH du ' + avecRTH[k].date));
   // Before 09:30 the last US session is the previous one; Europe is already today's.
@@ -155,6 +160,18 @@ const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < 
 // minute and the last minute, so that each session runs to its close.
 const jours = (de, a) => { const out = []; for (let d = new Date(de + 'T00:00:00Z'); d <= new Date(a + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); return out; };
 const synth = (dates, M = [0, 1, 1379]) => dates.flatMap((date, s) => [0, 1, 2].map(k => { const b = 100 + 0.25 * ((s * 7 + k) % 40); return { _date: date, m: M[k], o: b, h: b + 0.5, l: b, c: b + 0.25, v: 6, lv: [[b, 1, 1], [b + 0.25, s % 3, 2], [b + 0.5, 1, k]] }; }));
+
+// 5b. CME early closes on two-hour candles: 13:00 ET on Thanksgiving, 13:15 the day after and on Dec 24 (Dec 25 is
+// closed), so the last candle opens at minute 1080. The session is whole; an ordinary day ending there is cut.
+{
+  const jrs = (de, a) => { const out = []; for (let t = Date.parse(de); t <= Date.parse(a); t += 864e5) if (new Date(t).getUTCDay() % 6 && !new Date(t).toISOString().startsWith('2026-12-25')) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+  const deuxH = (dates, fins) => dates.flatMap((date, s) => Array.from({ length: 12 }, (_, k) => 120 * k).filter(m => m < (fins[date] || 1380)).map(m => { const p = 7000 + s; return { _date: date, m, o: p, h: p + 0.25, l: p, c: p, v: 4, lv: [[p, 1, 1], [p + 0.25, 1, 1]] }; }));
+  const fetes = { '2026-11-26': 1140, '2026-11-27': 1155 }, nov = jrs('2026-11-02', '2026-11-30');
+  const etat = (dates, fins) => { const R = cour(g(deuxH(dates, fins), { tf: 120 }), avec({ periode: 'mois' })); return [R.partiel, R.incomplet]; };
+  assert.deepEqual(etat(nov, fetes), [null, null], 'novembre en 2H, Thanksgiving et lendemain compris');
+  assert.deepEqual(etat(jrs('2026-12-01', '2026-12-30'), { '2026-12-24': 1155 }), [null, null], 'décembre en 2H, 24 compris');
+  assert.deepEqual(etat(nov, Object.assign({ '2026-11-24': 1155 }, fetes)), [null, '2026-11-24'], 'jour ordinaire coupé à 13:15 en 2H');
+}
 
 // 6. Calendar periods: only the sessions of the current ISO week or month; complete when loaded from the start.
 // An RTH chart has no Asian session.
@@ -544,6 +561,21 @@ const POINTS = { plein: null, tirets: [6, 4], points: [2, 3] };
   const etroit = g(H, { premiere: 0, cadre: { gauche: 0, droite: 20, haut: 0, bas: 1e5, largeur: 20, hauteur: 1e5 } });
   assert.ok(proche(plusLarge(dessin(avec({ hist: 2, rangee: 1, place: 'periode', largeurMax: 5 }), etroit)), 1), 'sur sa période, plafonné à 5 % du graphe');
   assert.ok(proche(plusLarge(dessin(avec({ hist: 2, rangee: 1, place: 'periode', sens: 'passe', largeurMax: 5 }), etroit)), 1), 'depuis la clôture, plafonné aussi');
+  // Previous periods have their own cap, 30 % of the chart by default (on a zoomed tick chart a session spans
+  // several screens, 60 % of it covered everything); the current period keeps largeurMax alone.
+  const plafond = (o, G2) => { const Dl = dessin(avec(Object.assign({ hist: 2, rangee: 1, place: 'periode' }, o)), G2), Xl = complet(G2, avec(Object.assign({ hist: 2, rangee: 1, place: 'periode' }, o)));
+    const col = G2.x(1) - G2.x(0);
+    return Xl.prec.concat([Xl.cour]).map(R => { const a = G2.x(R.deb) - col / 2, b = G2.x(R.fin) + col / 2, dans = x => x.x >= a - 1e-9 && x.x + x.w <= b + 1e-9;
+      const A = Dl.rects.filter(x => x.c === r.achatC && dans(x)); return [b - a, Math.max(...A.map(x => x.w + Dl.rects.find(y => y.c === r.venteC && y.y === x.y && dans(y)).w))]; }); };
+  const large = g(H, { premiere: 0, x: i => i * 600, cadre: { gauche: 0, droite: 2000, haut: 0, bas: 1e5, largeur: 2000, hauteur: 1e5 } });
+  for (const sens of ['futur', 'passe']) {
+    const L = plafond({ sens }, large);
+    L.slice(0, -1).forEach(([d, w]) => assert.ok(proche(w, Math.min(0.6 * d, 600)), 'précédente plafonnée à 30 % du graphe, ' + sens + ' : ' + w));
+    assert.ok(L.slice(0, -1).some(([d]) => 0.6 * d > 600), 'le plafond joue, ' + sens);
+    const [dc, wc] = L.at(-1);
+    assert.ok(proche(wc, 0.6 * dc) && wc > 600, 'période en cours non plafonnée, ' + sens + ' : ' + wc);
+    assert.ok(plafond({ sens, largeurPrec: 100 }, large).slice(0, -1).every(([d, w]) => proche(w, 0.6 * d)), 'plafond à 100 % : 60 % de la durée, ' + sens);
+  }
   // Rows outside the frame are not painted.
   assert.ok(dessin(avec({ periode: 'sem' }), g(B, { cadre: { gauche: 0, droite: 1000, haut: 0, bas: 25.1, largeur: 1000, hauteur: 25.1 } })).rects.every(x => x.y <= 25.1), 'hors cadre sauté');
   // The reason is written instead of a profile.

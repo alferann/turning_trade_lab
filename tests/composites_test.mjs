@@ -158,14 +158,18 @@ const parTick = P => { const h = {}; P.prices.forEach((p, k) => { h[Math.round(p
   lectures = 0; assert.equal(C.defs[0].calcul(gb(neuve), r).titre.slice(-10), '2099-01-01', 'nouvelle séance : relue'); assert.ok(lectures > neuve.length, 'toutes les barres relues');
 }
 
-// 5. Budget: the sessions are read once; frames after it serve the cache.
+// 5. Budget: the sessions are read once; frames after it serve the cache. On a 1000 px screen showing 400 points:
+// the frame of the other checks holds every row of the archive, whose price range keeps growing.
 {
   const r = Object.assign(defaut(A), { seances: N });
-  const M = charger({ D, mpVolTick: () => 0.25 }), G = g();
+  const M = charger({ D, mpVolTick: () => 0.25 }), mid = (prixMax + prixMin) / 2;
+  const G = g({ cadre: { gauche: 0, droite: 1000, haut: 0, bas: 1000, largeur: 1000, hauteur: 1000 }, y: v => (mid + 200 - v) * 2.5 });
+  rec.length = 0;
   const t0 = performance.now(); M.defs[0].dessine(G, r); const froid = performance.now() - t0;
-  const t1 = performance.now(); for (let k = 0; k < 20; k++) M.defs[0].dessine(G, r); const chaud = (performance.now() - t1) / 20;
+  const t1 = performance.now(); for (let k = 0; k < 20; k++) { rec.length = 0; M.defs[0].dessine(G, r); } const chaud = (performance.now() - t1) / 20;
   assert.ok(froid < 200, 'première image : ' + froid.toFixed(1) + ' ms');
   assert.ok(chaud < 2, 'image servie par le cache : ' + chaud.toFixed(3) + ' ms');
+  assert.ok(rec.some(x => x.k === 'rect'), 'le profil est à l\'écran');
   console.log('  Market Profile ' + N + ' séances : première image ' + froid.toFixed(1) + ' ms, cache ' + chaud.toFixed(3) + ' ms');
 }
 
