@@ -161,6 +161,18 @@ const manquent = (a, b) => { let n = 0; for (let d = Date.parse(a) + 864e5; d < 
 const jours = (de, a) => { const out = []; for (let d = new Date(de + 'T00:00:00Z'); d <= new Date(a + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); return out; };
 const synth = (dates, M = [0, 1, 1379]) => dates.flatMap((date, s) => [0, 1, 2].map(k => { const b = 100 + 0.25 * ((s * 7 + k) % 40); return { _date: date, m: M[k], o: b, h: b + 0.5, l: b, c: b + 0.25, v: 6, lv: [[b, 1, 1], [b + 0.25, s % 3, 2], [b + 0.5, 1, k]] }; }));
 
+// 5b. CME early closes on two-hour candles: 13:00 ET on Thanksgiving, 13:15 the day after and on Dec 24 (Dec 25 is
+// closed), so the last candle opens at minute 1080. The session is whole; an ordinary day ending there is cut.
+{
+  const jrs = (de, a) => { const out = []; for (let t = Date.parse(de); t <= Date.parse(a); t += 864e5) if (new Date(t).getUTCDay() % 6 && !new Date(t).toISOString().startsWith('2026-12-25')) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+  const deuxH = (dates, fins) => dates.flatMap((date, s) => Array.from({ length: 12 }, (_, k) => 120 * k).filter(m => m < (fins[date] || 1380)).map(m => { const p = 7000 + s; return { _date: date, m, o: p, h: p + 0.25, l: p, c: p, v: 4, lv: [[p, 1, 1], [p + 0.25, 1, 1]] }; }));
+  const fetes = { '2026-11-26': 1140, '2026-11-27': 1155 }, nov = jrs('2026-11-02', '2026-11-30');
+  const etat = (dates, fins) => { const R = cour(g(deuxH(dates, fins), { tf: 120 }), avec({ periode: 'mois' })); return [R.partiel, R.incomplet]; };
+  assert.deepEqual(etat(nov, fetes), [null, null], 'novembre en 2H, Thanksgiving et lendemain compris');
+  assert.deepEqual(etat(jrs('2026-12-01', '2026-12-30'), { '2026-12-24': 1155 }), [null, null], 'décembre en 2H, 24 compris');
+  assert.deepEqual(etat(nov, Object.assign({ '2026-11-24': 1155 }, fetes)), [null, '2026-11-24'], 'jour ordinaire coupé à 13:15 en 2H');
+}
+
 // 6. Calendar periods: only the sessions of the current ISO week or month; complete when loaded from the start.
 // An RTH chart has no Asian session.
 {

@@ -285,6 +285,19 @@ const fin = (C, B, f) => C.vwap[B.findLastIndex(f)];
   traces(A.calcul(TH, W), aplat([RS[2]]), () => true, 'clôture anticipée dans le fichier : semaine complétée');
 }
 
+// 5j. CME early closes on two-hour candles: 13:00 ET on Thanksgiving, 13:15 the day after and on Dec 24 (Dec 25 is
+// closed), so the last candle opens at minute 1080. The session is whole; an ordinary day ending there is cut.
+{
+  const jrs = (de, a) => { const out = []; for (let t = Date.parse(de); t <= Date.parse(a); t += 864e5) if (new Date(t).getUTCDay() % 6 && !new Date(t).toISOString().startsWith('2026-12-25')) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+  const deuxH = (dates, fins) => dates.flatMap((date, s) => Array.from({ length: 12 }, (_, k) => 120 * k).filter(m => m < (fins[date] || 1380)).map(m => { const p = 7000 + s; return { _date: date, m, o: p, h: p + 0.25, l: p, c: p, v: 4, lv: [[p, 1, 1], [p + 0.25, 1, 1]] }; }));
+  const fetes = { '2026-11-26': 1140, '2026-11-27': 1155 }, nov = jrs('2026-11-02', '2026-11-30');
+  const mois = (B, sym) => A.calcul(Object.assign(g(B), { sym, tf: 120 }), avec({ anc: 'mois' }));
+  const BN = deuxH(nov, fetes), BD = deuxH(jrs('2026-12-01', '2026-12-30'), { '2026-12-24': 1155 }), BX = deuxH(nov, Object.assign({ '2026-11-24': 1155 }, fetes));
+  traces(mois(BN, 'EC1'), BN, () => true, 'mois de novembre en 2H, Thanksgiving et lendemain compris');
+  traces(mois(BD, 'EC2'), BD, () => true, 'mois de décembre en 2H, 24 compris');
+  traces(mois(BX, 'EC3'), BX, b => b._date <= '2026-11-24', 'jour ordinaire coupé à 13:15 en 2H : mois masqué ensuite');
+}
+
 // 6. Incremental cache: one more bar extends the sums instead of recomputing, same result as from scratch.
 {
   const C1 = A.calcul(g(bars.slice(0, N - 1)), defaut);
