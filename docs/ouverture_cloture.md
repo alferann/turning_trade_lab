@@ -10,7 +10,7 @@ Deux traits horizontaux prolongés jusqu'au bord droit : le prix d'ouverture de 
 
 ## Un peu de maths
 
-L'ouverture est l'ouverture de la première barre de la séance ; la clôture est la clôture de sa dernière barre. Les jours écourtés du CME (Thanksgiving, Labor Day…) ferment à 13:00 New York, et c'est cette barre-là qui fait la clôture. Le samedi et le dimanche ne comptent pas : la veille du lundi est le vendredi.
+L'ouverture est l'ouverture de la première barre de la séance ; la clôture est la clôture de sa dernière barre. Les jours écourtés du CME ferment plus tôt, et c'est leur dernière barre qui fait la clôture : 13:00 New York à Thanksgiving et au Labor Day, 13:15 le lendemain de Thanksgiving et le 24 décembre (un 3 juillet écourté n'est pas connu de l'étude, sa clôture serait masquée). Le samedi et le dimanche ne comptent pas : la veille du lundi est le vendredi.
 
 ## À quoi ça sert
 
@@ -49,7 +49,7 @@ Two horizontal lines extended to the right edge: the open of the day's session, 
 
 ## A bit of math
 
-The open is the open of the session's first bar; the close is the close of its last bar. Reduced CME sessions (Thanksgiving, Labor Day…) close at 13:00 New York, and that bar makes the close. Saturday and Sunday do not count: Monday's previous session is Friday's.
+The open is the open of the session's first bar; the close is the close of its last bar. Reduced CME sessions close early, and their last bar makes the close: 13:00 New York on Thanksgiving and Labor Day, 13:15 the day after Thanksgiving and on December 24 (a shortened July 3 is unknown to the study, its close would be hidden). Saturday and Sunday do not count: Monday's previous session is Friday's.
 
 ## What it is for
 

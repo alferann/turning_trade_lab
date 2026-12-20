@@ -167,6 +167,15 @@ const print = m => m === 1000 ? [104, 110] : null;
   court.fichiers['_mp_daily_ES.json'] = mp(jour(L1));
   S = await calcul(court, graphe([...seance(L1, print, 1140), ...seance(M2)]), defaut);
   assert.equal(S.Z.length, 1, 'séance écourtée');
+  // The day after Thanksgiving and Christmas Eve close at 13:15 ET (minute 1155), early closes missing from
+  // TT's calendar: their zones come in, and their levels stay through the weekend and Christmas.
+  for (const [j, suivant, feries] of [['2026-11-27', '2026-11-30', [{ date: '2026-11-26', type: 'reduit' }]], ['2026-12-24', '2026-12-28', [{ date: '2026-12-25', type: 'ferme' }]]]) {
+    const env = charge({ feries });
+    env.fichiers['_mp_daily_ES.json'] = mp(jour(j));
+    S = await calcul(env, graphe([...seance(j, print, 1155), ...seance(suivant, () => null, 600)]), defaut);
+    assert.ok(S.Z.length === 1 && S.Z[0].N.every(v => !v.masque), j + ' : clôture à 13:15');
+    assert.equal(new Date(env.E.outils.finMs(j, 'rth')).toISOString(), j + 'T18:15:00.000Z', j + ' : fin à 13:15 ET');
+  }
   console.log('OK séances | chargées jusqu\'à leur fin et closes seulement');
 }
 
@@ -301,11 +310,12 @@ const print = m => m === 1000 ? [104, 110] : null;
   const tick = g.tick, jours = Object.fromEntries(MP.days.map(J => [J.date, J]));
   let niveaux = 0, pris = 0, masques = 0, zones = 0;
   const Z = copie(S.Z);
-  // Holes of the archive, which grows live: a session cut short or started late, eleven minutes without a bar.
-  const trous = [];
+  // Holes of the archive, which grows live: a session cut short or started late, eleven minutes without a bar,
+  // a business day without a session (no calendar loaded here: every weekday is one; 2026-11-23 is missing).
+  const trous = [], jourManque = (a, b) => { for (let t = Date.parse(a) + 864e5; t < Date.parse(b); t += 864e5) if (new Date(t).getUTCDay() % 6) return true; return false; };
   for (let i = 1; i < B.length; i++) {
     const a = B[i - 1], b = B[i];
-    if (a._date !== b._date ? b.m > 11 || a.m < 1380 - 11 : b.m - a.m > 11) trous.push(i);
+    if (a._date !== b._date ? b.m > 11 || a.m < 1380 - 11 || jourManque(a._date, b._date) : b.m - a.m > 11) trous.push(i);
   }
   db.sessions.forEach((s, k) => {
     const J = jours[s.date], avant = s.bars.filter(b => b.m < 1320), der = avant.at(-1);

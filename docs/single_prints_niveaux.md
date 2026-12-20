@@ -50,6 +50,7 @@ Ce que ça change pour la décision : des repères précis pour graduer un retou
 - Sur un graphe RTH, et sur le Market Profile en RTH, les prises de la nuit ne se voient pas : un niveau touché hors RTH reste tracé comme vierge. Le profil de séance complète demande un graphe ETH.
 - Sur le Market Profile, la prise se juge au jour près (haut et bas du profil), pas à la barre, et une semaine en cours n'a pas de zones.
 - Unités de temps jusqu'à 60 minutes ; au-delà, une barre chevauche la clôture et rien n'est tracé.
+- Les clôtures anticipées du CME (13:00 New York à Thanksgiving, 13:15 le lendemain et le 24 décembre) ne coupent pas la séance ; un 3 juillet écourté passerait pour une séance coupée.
 - Si le prix passe de l'autre côté d'une zone sans la toucher (gap), le 0 % reste au bord d'origine.
 - Heures des futures du CME (ES, NQ). Sans profil cuit par Turning Trade pour l'instrument, l'étude n'affiche que sa légende.
 
@@ -105,5 +106,6 @@ What it changes for the decision: precise marks to grade a return into the zone.
 - On an RTH chart, and on the Market Profile in RTH, overnight touches cannot be seen: a level touched outside RTH stays drawn as untouched. The full-session profile needs an ETH chart.
 - On the Market Profile, a level is judged taken to the day (the profile's high and low), not to the bar, and a week in progress has no zones.
 - Timeframes up to 60 minutes; beyond that a bar straddles the close and nothing is drawn.
+- The CME's early closes (13:00 New York on Thanksgiving, 13:15 the day after and on December 24) do not cut the session; a shortened July 3 would pass for a cut session.
 - If price jumps to the other side of a zone without touching it (gap), 0% stays at the original edge.
 - CME futures hours (ES, NQ). Without a profile baked by Turning Trade for the instrument, the study only shows its legend.

@@ -141,12 +141,29 @@ function ouvresEntre(a, b){
   for(d += 864e5; d < f; d += 864e5) if(ouvre(d)) n++;
   return n;
 }
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
+var REDUITS = {};
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
+}
 // Fenetre de la seance de reference en minutes du graphe : [a, b). Un graphe RTH n'a que la RTH.
-// ponytail: 13:00 ET pour tous les jours ecourtes, comme pivots.js.
 function fenetre(g, r, date){
-  var court = !!feries(+String(date).slice(0, 4)).reduit[String(date).slice(0, 10)];
-  if(g.seance === 'rth') return {a:0, b:court ? 210 : 390};
-  return r.seance === 'rth' ? {a:RTH0, b:court ? 1140 : RTH1} : {a:0, b:court ? 1140 : 1380};
+  var c = clotureCME(date);
+  if(g.seance === 'rth') return {a:0, b:c !== null ? c - 570 : 390};
+  return r.seance === 'rth' ? {a:RTH0, b:c !== null ? c + 360 : RTH1} : {a:0, b:c !== null ? c + 360 : 1380};
 }
 // Debut de la seance du graphe qui finit a l'index `i` : meme date, minutes qui ne reculent pas.
 function debut(g, i){

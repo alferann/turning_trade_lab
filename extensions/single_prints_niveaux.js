@@ -116,6 +116,24 @@ function ferie(date, type){
   }
   return FERIES[an][String(date).slice(0, 10)] === type;
 }
+// Cloture anticipee du CME, en minutes ET depuis minuit, null un jour plein : 13:00 les jours
+// `reduit` du calendrier de TT (Labor Day, Thanksgiving...), 13:15 le lendemain de Thanksgiving
+// et le 24 decembre, que ce calendrier n'ecourte pas : sans eux, la seance du Black Friday du
+// 27/11/2026 passait pour coupee (2026-12-09).
+// ponytail: indices du CME ; un 3 juillet ecourte certaines annees n'y est pas.
+var REDUITS = {};
+function clotureCME(date){
+  date = String(date).slice(0, 10);
+  var an = date.slice(0, 4), d = new Date(Date.parse(date));
+  if(!REDUITS[an]){
+    REDUITS[an] = {};
+    try{ HFQSessions.feriesUS(+an).forEach(function(f){ if(f.type === 'reduit') REDUITS[an][f.date] = 1; }); }catch(_){}
+  }
+  if(REDUITS[an][date]) return 780;
+  if(!(d.getUTCDay() % 6)) return null;
+  if(date.slice(5) === '12-24') return 795;
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 5 && REDUITS[an][new Date(d.getTime() - 864e5).toISOString().slice(0, 10)] ? 795 : null;
+}
 // Jours ouvres strictement entre deux dates de seance : une seance manque entre elles.
 function ouvresEntre(a, b){
   var d = Date.parse(a), f = Date.parse(b), n = 0;
@@ -141,19 +159,20 @@ function decalage(date){
 // Fenetre du profil dans la seance du graphe, en minutes de seance : [a, b)
 // et `fin`, la minute de cloture. Graphe ETH ouvert a 18:00 ET : RTH de 930
 // a 1320, seance complete jusqu'a 1380 ; graphe RTH ouvert a 09:30 : la
-// seance entiere, 390 min. Seance ecourtee : cloture a 13:00 ET. `dur` est
+// seance entiere, 390 min. Seance ecourtee : cloture anticipee du CME. `dur` est
 // la fin de la seance du graphe. null quand le graphe ne peut pas porter le
 // profil (seance complete sur graphe RTH).
 function fenetre(g, profil, date){
-  var court = ferie(date, 'reduit'), dur = g.seance === 'rth' ? (court ? 210 : 390) : court ? 1140 : 1380;
+  var c = clotureCME(date), dur = g.seance === 'rth' ? (c !== null ? c - 570 : 390) : c !== null ? c + 360 : 1380;
   if(g.seance === 'rth') return profil === 'rth' ? {a:0, b:Infinity, fin:dur, dur:dur} : null;
   if(profil === 'rth') return {a:930, b:Math.min(1320, dur), fin:Math.min(1320, dur), dur:dur};
   return {a:0, b:Infinity, fin:dur, dur:dur};
 }
 // Instant de la cloture de la seance d'une date, en millisecondes : 16:00 ET
-// pour RTH, 17:00 ET pour la seance complete, 13:00 ET une seance ecourtee.
+// pour RTH, 17:00 ET pour la seance complete, la cloture anticipee du CME une seance ecourtee.
 function finMs(date, profil){
-  return Date.parse(date + 'T00:00:00Z') + ((ferie(date, 'reduit') ? 780 : profil === 'rth' ? 960 : 1020) - decalage(date)) * 60000;
+  var c = clotureCME(date);
+  return Date.parse(date + 'T00:00:00Z') + ((c !== null ? c : profil === 'rth' ? 960 : 1020) - decalage(date)) * 60000;
 }
 
 // Trous d'une seance d'un graphe en ticks, volume ou range, lus chez TT : la

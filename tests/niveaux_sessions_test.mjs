@@ -112,7 +112,15 @@ const P = plein(E, g(), defaut);
   // Not a degenerate fixture: something gets touched, something does not.
   const t = Object.values(A).flatMap(o => [o.H, o.L]);
   assert.ok(t.some(v => v.m >= 0) && t.some(v => v.m < 0), 'des niveaux touchés et d\'autres vierges');
-  assert.ok(t.some(v => v.c >= 0 && v.c > v.m), 'une clôture au-delà après la mèche');
+  // The archive may hold no close beyond a level after its wick (none in the last eight whole sessions on
+  // 2026-12-09): three more bars make sure that path runs, against the
+  // brute force: a wick above every high, then a close above, then the live bar.
+  const der = bars.at(-1), haut = Math.max(...bars.map(b => b.h)) + 10, barre = (k, o, h, l, c) => Object.assign({}, der, { m: der.m + k, o, h, l, c });
+  const B2 = bars.concat([barre(1, der.c, haut, der.c, der.c), barre(2, der.c, haut, der.c, haut), barre(3, haut, haut, haut, haut)]);
+  const P2 = plein(charge().E, g(B2), defaut), A2 = {};
+  for (const o of occurrences(B2).slice(0, -1)) A2[o.id] = attendu(B2, plage(o));
+  for (const id in A2) assert.deepEqual(resume(P2.D[id]), A2[id], 'clôture au-delà : session ' + id);
+  assert.ok(Object.values(A2).some(o => o.H.c >= 0 && o.H.c > o.H.m), 'une clôture au-delà après la mèche');
   // Same result through TT's module.
   assert.deepEqual(resume(plein(charge(true).E, g(), defaut).D.us), resume(P.D.us), 'avec le module de TT');
   // Sessions unchecked in TT's panel still count: only the study's own boxes hide them.
@@ -120,6 +128,19 @@ const P = plein(E, g(), defaut);
   vm.runInContext('HFQSessionsMonde.ecrire(HFQSessionsMonde.table().map(s => Object.assign(s, {on:false})))', vc);
   const R = plein(O, g(), defaut);
   for (const id of ['asie', 'eu', 'us', 'fin']) assert.deepEqual(resume(R.D[id]), resume(P.D[id]), 'session décochée dans TT : ' + id);
+}
+
+// 2b. The CME's early closes are not holes. Thanksgiving ends at 13:00 ET (TT's calendar), the day after and
+// Christmas Eve at 13:15 ET (not in it): their New York session is complete and drawn the next morning; one
+// cut at 13:00 on such a day is not.
+{
+  const de = (k, date, f) => R8[k].bars.filter(b => b.m < f).map(b => Object.assign({ _date: date }, b));
+  const vu = B => { const { E: T } = charge(), S = plein(T, g(B), defaut); return S.D.us.ok && T.outils.montre(S, S.D.us); };
+  for (const [j, court, fin, ensuite] of [['2026-11-26', '2026-11-25', 1140, '2026-11-27'], ['2026-11-27', '2026-11-26', 1155, '2026-11-30'], ['2026-12-24', '2026-12-23', 1155, '2026-12-28']]) {
+    const avant = de(0, court, court === '2026-11-26' ? 1140 : 1380), matin = de(2, ensuite, 600);
+    assert.ok(vu([...avant, ...de(1, j, fin), ...matin]), j + ' : New York complet, tracé le lendemain');
+    if (fin > 1140) assert.ok(!vu([...avant, ...de(1, j, 1140), ...matin]), j + ' coupé à 13:00 : New York masqué');
+  }
 }
 
 // 3. Tokyo moved to 19:00 ET in TT: the close session runs 16:00-19:00 and straddles the

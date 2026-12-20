@@ -804,7 +804,10 @@ HFQExt.etude({
   famille:'Flux',
   desc:DESC_CVD,
   graphes:['bougies','footprint'],
-  sousGraphe:{hauteur:0.24, auto:true, lignes:[[0,'#555']]},
+  // Pas de `lignes` : hfq-ext.js les trace par g.ligne, qui nourrit l'echelle auto ; le zero y
+  // entrait toujours et ecrasait la courbe des que le CVD s'en eloignait (2026-12-09). L'axe zero
+  // est celui du reglage `axe0`.
+  sousGraphe:{hauteur:0.24, auto:true},
   reglages:[
     {k:'style',label:'Style du CVD',type:'select',defaut:'bougies',options:[['bougies','Chandeliers'],['ligne','Ligne']]},
     {k:'meches',label:'Mèches (tape de la séance)',type:'check',defaut:true},
@@ -830,6 +833,11 @@ HFQExt.etude({
     if(S.manque && P.legende) g.texte(g.cadre.gauche + 8, g.cadre.haut + 14, tr('CVD : données manquantes, cumul poursuivi (trou grisé)'), {taille:11, align:'left', couleur:'#e0567f'});
     if(S.vide) return;
     var e = g.echelle || 1, c = g.ctx, i, F = g.cadre;
+    // Echelle auto de hfq-ext.js : le min et le max de tout ce qui passe par g.y dans l'image,
+    // plus 6 % de marge. Seules les bougies du CVD visibles (corps et meches) la nourrissent ;
+    // le zero et les signaux, dont un pivot peut etre hors ecran, passent par Y, la meme
+    // projection lineaire sur l'echelle de l'image, sans la nourrir.
+    var Y = g.max > g.min ? function(v){ return F.bas - (v - g.min) / (g.max - g.min) * (F.bas - F.haut); } : g.y;
 
     if(r.ordo && c){
       var xa = (r.ordoCote === 'gauche') ? F.gauche : F.droite;
@@ -844,7 +852,7 @@ HFQExt.etude({
     }
 
     if(r.axe0 && c){
-      var y0 = g.y(0);
+      var y0 = Y(0);
       if(y0 >= F.haut && y0 <= F.bas){
         c.save();
         c.strokeStyle = r.caxe;
@@ -916,7 +924,7 @@ HFQExt.etude({
     }
 
     dessinerSignaux(g, S, P, r, function(s){
-      return [[g.x(S.idx[s.qa]), g.y(S.cv[s.qa])], [g.x(S.idx[s.qb]), g.y(S.cv[s.qb])]];
+      return [[g.x(S.idx[s.qa]), Y(S.cv[s.qa])], [g.x(S.idx[s.qb]), Y(S.cv[s.qb])]];
     }, function(x, y, up, col, plein){
       return triangle(g, x, y, up, col, plein, r.triT, r.triOff, r.tri);
     });
