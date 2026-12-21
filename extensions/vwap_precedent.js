@@ -28,7 +28,7 @@ var MARGE = [60, 240], MARGE_FICHIER = 3;
 // Dessin du mois au jour, pour que le journalier passe au-dessus.
 var PERIODES = [{k:'mois', nom:'pmVWAP'}, {k:'sem', nom:'pwVWAP'}, {k:'jour', nom:'pdVWAP'}];
 var FILET = ' ────────────────────';
-var SEANCES = {sig:'', gen:0, n:0, der:'', J:[], prev:null, sess:0}, CACHE = {cle:'', P:null};
+var SEANCES = {sig:'', gen:0, n:0, der:'', J:[], prev:null, sess:0, trous:[]}, CACHE = {cle:'', P:null};
 // ponytail: budget du calcul a froid par image, comme vwap_pro.js : lire le volume par prix d'un footprint
 // entier (82 000 barres) prenait 94 ms d'un coup, et un mois de fichiers minute 17 ms (2026-12-21) ; la suite aux images suivantes.
 var BUDGET_MS = 4;
@@ -383,7 +383,12 @@ function periodeFichiers(g, J, dates, f, cle){
 function seances(S, g, fin){
   var n = g.n | 0, b0 = n ? g.barre(0) : null, b;
   var sig = [g.sym, g.tf, g.seance, cleBarre(b0)].join('|');
-  if(sig !== S.sig || n < S.n || (S.n && cleBarre(g.barre(S.n - 1)) !== S.der)){ S.sig = sig; S.gen++; S.n = 0; S.der = ''; S.J = []; S.prev = null; S.sess = 0; }
+  // Un bloc de comblement (_trou) que TT remplace sur place par les vraies barres
+  // ne change ni leur nombre ni la derniere : ses index sont gardes et relus
+  // (relecture du 2026-12-21).
+  var comble = false;
+  for(var t = 0; t < S.trous.length && !comble; t++){ b = g.barre(S.trous[t]); comble = !b || !b._trou; }
+  if(comble || sig !== S.sig || n < S.n || (S.n && cleBarre(g.barre(S.n - 1)) !== S.der)){ S.sig = sig; S.gen++; S.n = 0; S.der = ''; S.J = []; S.prev = null; S.sess = 0; S.trous = []; }
   var J = S.J, prev = S.prev, sess = S.sess;
   if(S.n > 0 && J.length && (b = g.barre(S.n - 1))){ ajoute(J[J.length - 1], b, S.n - 1); prev = b; }
   for(var i = S.n; i < n; i++){
@@ -398,6 +403,7 @@ function seances(S, g, fin){
       J.push(periode('j' + sess, date, i, date));
     }
     ajoute(J[J.length - 1], b, i);
+    if(b._trou) S.trous.push(i);
     prev = b;
   }
   S.n = i; S.prev = prev; S.sess = sess; S.der = cleBarre(prev);

@@ -272,9 +272,10 @@ let mesure;
   // Deterministic: a clock that moves 1 ms per reading. The study reads a few hundred bars per frame and resumes.
   const defsH = [];
   vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defsH.push(d); return true; } }, console, HFQSessions, performance: horloge() }));
-  const GH = g(bars, 'eth', N - 300, 'HOR'), mh = (() => { let k = 0; do { rec.length = 0; defsH[0].dessine(GH, defaut); k++; } while (!rec.length && k < 2000); return k; })();
-  assert.ok(mh > 1 && rec.length > 0, 'horloge factice : ' + mh + ' images pour lire le graphe');
-  assert.deepEqual(JSON.parse(JSON.stringify(defsH[0].calcul(GH, defaut))), JSON.parse(JSON.stringify(E.calcul(g(), defaut))), 'horloge factice : même résultat');
+  // Synthetic one-minute month, so the frame count does not depend on what the live archive holds.
+  const BH = minutes(jours('2026-09-01', '2026-09-30')), GH = g(BH, 'eth', BH.length - 300, 'HOR'), mh = (() => { let k = 0; do { rec.length = 0; defsH[0].dessine(GH, defaut); k++; } while (!rec.length && k < 2000); return k; })();
+  assert.ok(mh > 10 && rec.length > 0, 'horloge factice : ' + mh + ' images pour lire le graphe');
+  assert.deepEqual(JSON.parse(JSON.stringify(defsH[0].calcul(GH, defaut))), JSON.parse(JSON.stringify(E.calcul(g(BH), defaut))), 'horloge factice : même résultat');
   mesure.horloge = mh;
 }
 
@@ -540,6 +541,16 @@ let mesure;
   const P = E.calcul(G, defaut), C = PRO.jour(G);
   assert.ok(Number.isNaN(C.vwap[P.jour[2].deb - 1]) || !C.ok[P.jour[2].deb - 1], 'VWAP Pro : séance commencée à 19:00 masquée');
   assert.equal(P.jour[2].niv, null, 'veille commencée à 19:00 pile : rien');
+}
+
+// 20. TT fills a missing day in place: its filler bars (_trou) become real bars, same count, same last bar. The
+// levels are computed again, equal to a fresh chart.
+{
+  const B = minutes(jours('2026-10-05', '2026-10-12')).filter(b => b.m % 120 === 0);
+  const trou = B.map(b => b._date === '2026-10-07' ? Object.assign({}, b, { _trou: true, lv: [] }) : b);
+  const lit = X => E.calcul(Object.assign(g(X, 'eth', 0, 'TROU'), { tf: 120 }), defaut);
+  assert.equal(lit(trou).jour[3].niv, null, 'mercredi comblé : rien jeudi');
+  assert.deepEqual(JSON.parse(JSON.stringify(lit(B))), JSON.parse(JSON.stringify(E.calcul(Object.assign(g(B, 'eth', 0, 'TROU2'), { tf: 120 }), defaut))), 'comblement remplacé : calcul neuf');
 }
 
 const P = E.calcul(g(), defaut), last = P.jour.findLast(p => p.niv !== null);
