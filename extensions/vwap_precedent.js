@@ -385,7 +385,8 @@ function seances(S, g, fin){
   var sig = [g.sym, g.tf, g.seance, cleBarre(b0)].join('|');
   // Un bloc de comblement (_trou) que TT remplace sur place par les vraies barres
   // ne change ni leur nombre ni la derniere : ses index sont gardes et relus
-  // (relecture du 2026-12-21).
+  // (relecture du 2026-12-21). Pas la bougie provisoire du rejeu (_enCours),
+  // qui devient reelle a chaque cloture : elle remettrait tout a zero.
   var comble = false;
   for(var t = 0; t < S.trous.length && !comble; t++){ b = g.barre(S.trous[t]); comble = !b || !b._trou; }
   if(comble || sig !== S.sig || n < S.n || (S.n && cleBarre(g.barre(S.n - 1)) !== S.der)){ S.sig = sig; S.gen++; S.n = 0; S.der = ''; S.J = []; S.prev = null; S.sess = 0; S.trous = []; }
@@ -403,7 +404,8 @@ function seances(S, g, fin){
       J.push(periode('j' + sess, date, i, date));
     }
     ajoute(J[J.length - 1], b, i);
-    if(b._trou) S.trous.push(i);
+    // ponytail: la bougie provisoire du rejeu (_trou et _enCours) n'est pas gardee, la derniere barre etant relue a chaque appel ; une provisoire qui cesse d'etre la derniere en restant un comblement echappe au controle.
+    if(b._trou && !b._enCours) S.trous.push(i);
     prev = b;
   }
   S.n = i; S.prev = prev; S.sess = sess; S.der = cleBarre(prev);

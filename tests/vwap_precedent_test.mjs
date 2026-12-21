@@ -551,6 +551,12 @@ let mesure;
   const lit = X => E.calcul(Object.assign(g(X, 'eth', 0, 'TROU'), { tf: 120 }), defaut);
   assert.equal(lit(trou).jour[3].niv, null, 'mercredi comblé : rien jeudi');
   assert.deepEqual(JSON.parse(JSON.stringify(lit(B))), JSON.parse(JSON.stringify(E.calcul(Object.assign(g(B, 'eth', 0, 'TROU2'), { tf: 120 }), defaut))), 'comblement remplacé : calcul neuf');
+  // Replay: TT's provisional last candle is a filler too (_trou, _enCours); when it turns into a real candle at the
+  // same index, the last bar is read again as usual, without starting the computation over (same result object).
+  const der = Object.assign({}, B.at(-1), { m: B.at(-1).m + 120 }), niv = P => ['jour', 'sem', 'mois'].map(t => Array.from(P[t], p => p.niv));
+  const R1 = lit(B.concat([Object.assign({}, der, { lv: [], _trou: true, _enCours: true })])), R2 = lit(B.concat([der]));
+  assert.equal(R2, R1, 'bougie provisoire du rejeu devenue réelle : cache gardé');
+  assert.deepEqual(niv(R2), niv(E.calcul(Object.assign(g(B.concat([der]), 'eth', 0, 'TROU3'), { tf: 120 }), defaut)), 'bougie provisoire devenue réelle : mêmes niveaux qu\'un calcul neuf');
 }
 
 const P = E.calcul(g(), defaut), last = P.jour.findLast(p => p.niv !== null);
