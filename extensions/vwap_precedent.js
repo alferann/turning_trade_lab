@@ -19,9 +19,12 @@
 var DUREE = {eth:1380, rth:390};
 // ponytail: minutes de seance de RTH (09:30 a 16:00 ET) comptees depuis 18:00 ET, pour lire l'archive (ETH) sur un graphe RTH.
 var RTH = [930, 1320];
-// Une seance est complete si ses barres partent dans la premiere heure et
-// vont jusqu'a 4 h de la fin : une cloture anticipee de jour ferie passe.
-var MARGE = [60, 240];
+// Une seance du graphe est complete si ses barres partent dans la premiere heure
+// (strictement, comme VWAP Pro) et vont jusqu'a 4 h de la fin : la derniere
+// bougie 4H ou 2H s'ouvre bien avant la cloture. Un jour des fichiers, en barres
+// d'une minute, doit aller jusqu'a 3 min de la fin : sinon un fichier coupe des
+// heures avant la cloture passait pour complet (relecture du 2026-12-21).
+var MARGE = [60, 240], MARGE_FICHIER = 3;
 // Dessin du mois au jour, pour que le journalier passe au-dessus.
 var PERIODES = [{k:'mois', nom:'pmVWAP'}, {k:'sem', nom:'pwVWAP'}, {k:'jour', nom:'pdVWAP'}];
 var FILET = ' ────────────────────';
@@ -184,7 +187,8 @@ function periode(cle, debut, deb, date){ return {cle:cle, debut:debut, date:date
 function vwap(p){ return p && p.V > 0 ? p.PV / p.V : null; }
 
 // Vrai si les barres comptees de la seance couvrent la fenetre f [debut, fin) en minutes, fin ramenee a la cloture anticipee du CME.
-function complete(p, f){ return p.m0 !== null && p.m0 <= f[0] + MARGE[0] && p.m1 >= finSeance(p.date, f[1]) - MARGE[1]; }
+// `fin` : marge de fin, MARGE[1] par defaut (graphe), MARGE_FICHIER pour un jour des fichiers.
+function complete(p, f, fin){ return p.m0 !== null && p.m0 < f[0] + MARGE[0] && p.m1 >= finSeance(p.date, f[1]) - (fin === undefined ? MARGE[1] : fin); }
 
 // Date de seance AAAA-MM-JJ d'une barre : `_date` des bougies, sinon `_sd`,
 // que le footprint pose sur ses barres sans les dater.
@@ -334,7 +338,8 @@ function joursAvant(T, date){
 // p null si un jour manque ou est incomplet, attente tant qu'un fichier se lit.
 var FICH = {};
 function periodeFichiers(g, J, dates, f, cle){
-  var k = [g.sym, g.seance, cle, GEN].join('|'), c = FICH[k];
+  // SEANCES.gen : la periode prend d'abord les seances du graphe, a relire quand elles changent (relecture du 2026-12-21).
+  var k = [g.sym, g.seance, cle, GEN, SEANCES.gen].join('|'), c = FICH[k];
   if(c) return c;
   var p = periode(cle, dates[0] || '', -1, dates[0] || ''), attente = false, ok = dates.length > 0;
   for(var i = 0; i < dates.length && ok; i++){
@@ -358,7 +363,7 @@ function periodeFichiers(g, J, dates, f, cle){
           src._vp = periode(d, d, 0, d);
           for(q = 0; q < src.bars.length; q++) ajoute(src._vp, src.bars[q], q);
         }
-        s = complete(src._vp, f) ? src._vp : null;
+        s = complete(src._vp, f, MARGE_FICHIER) ? src._vp : null;
       }
     }
     if(!s){ ok = false; break; }
@@ -417,6 +422,11 @@ function regroupe(J, cleDe){
   return out;
 }
 
+// Vrai si la semaine ou le mois a est celui qui precede immediatement p : une
+// semaine ou un mois absent du graphe ne passe pas sa periode a la suivante
+// (relecture du 2026-12-21).
+function suit(T, cleDe, a, p){ var av = joursAvant(T, p.debut); return av.length > 0 && cleDe(av[0]) === a.cle; }
+
 // Periodes de chaque type et VWAP final de la precedente. Le niveau de la
 // periode en cours ne depend pas de ses propres barres : il ne se recalcule
 // qu'a chaque nouvelle barre ou fichier arrive. Avec une echeance `fin`
@@ -429,13 +439,14 @@ function calcul(g, r, fin){
   ECHEANCE = fin || 0; REPORTE = false;
   var f = [0, DUREE[g.seance] || DUREE.eth];
   for(var j = 0; j < J.length; j++) J[j].complet = complete(J[j], f);
-  var P = {jour:J, sem:regroupe(J, semaine), mois:regroupe(J, function(d){ return d.slice(0, 7); })};
+  var CLE = {sem:semaine, mois:function(d){ return d.slice(0, 7); }};
+  var P = {jour:J, sem:regroupe(J, CLE.sem), mois:regroupe(J, CLE.mois)};
   // Une periode precedente incomplete ne donne rien : seance qui ne couvre pas
   // sa fenetre ou qui n'est pas le jour ouvre d'avant, semaine ou mois qui
   // contient une seance incomplete ou qui n'a pas tous ses jours ouvres.
   for(var T in P) for(var k = 0; k < P[T].length; k++){
     var a = P[T][k - 1];
-    P[T][k].niv = !a || a.m0 === null || !a.complet || (T === 'jour' ? ouvresEntre(a.date, P[T][k].date) : a.nb < ouvres(T, a.debut)) ? null : vwap(a);
+    P[T][k].niv = !a || a.m0 === null || !a.complet || (T === 'jour' ? ouvresEntre(a.date, P[T][k].date) : a.nb < ouvres(T, a.debut) || !suit(T, CLE[T], a, P[T][k])) ? null : vwap(a);
   }
   // Par les fichiers : la premiere periode du graphe recoit le VWAP de celle
   // d'avant, et la deuxieme celui de la premiere quand le graphe l'a prise en
@@ -449,7 +460,7 @@ function calcul(g, r, fin){
     }
     if(L.length > 1 && L[1].niv === null){
       R = periodeFichiers(g, J, T === 'jour' ? [d0] : joursDe(T, d0), f, T + '|premiere|' + d0);
-      if(R.p && (T !== 'jour' || !ouvresEntre(d0, L[1].date))) L[1].niv = vwap(R.p);
+      if(R.p && (T === 'jour' ? !ouvresEntre(d0, L[1].date) : suit(T, CLE[T], L[0], L[1]))) L[1].niv = vwap(R.p);
     }
   }
   // Un jour des fichiers remis a l'image suivante : pas de cache, la suite au prochain dessin.

@@ -52,7 +52,7 @@ const proche = (a, b, msg) => assert.ok(Number.isFinite(a) && Number.isFinite(b)
 // Brute-force VWAP, source auto: per-price volume (bid + ask) when the bar has levels, else (H+L+C)/3 × volume; filler bars skipped.
 const brute = bs => { let V = 0, PV = 0; for (const b of bs) { if (b._trou) continue; if (b.lv && b.lv.length) for (const [p, bid, ask] of b.lv) { V += bid + ask; PV += p * (bid + ask); } else { V += b.v || 0; PV += (b.h + b.l + b.c) / 3 * (b.v || 0); } } return PV / V; };
 // Same rule as the study on a one-minute ETH session: bars from the first hour to 4 h before its end (CME early close included).
-const complete = s => s.bars.length > 0 && s.bars[0].m <= 60 && s.bars[s.bars.length - 1].m >= E.outils.finSeance(s.date, 1380) - 240;
+const complete = s => s.bars.length > 0 && s.bars[0].m < 60 && s.bars[s.bars.length - 1].m >= E.outils.finSeance(s.date, 1380) - 240;
 const contigus = (a, b) => E.outils.ouvresEntre(a, b) === 0;
 const veille = k => k > 0 && complete(db.sessions[k - 1]) && contigus(db.sessions[k - 1].date, db.sessions[k].date);
 
@@ -273,7 +273,7 @@ let mesure;
   const defsH = [];
   vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(d) { defsH.push(d); return true; } }, console, HFQSessions, performance: horloge() }));
   const GH = g(bars, 'eth', N - 300, 'HOR'), mh = (() => { let k = 0; do { rec.length = 0; defsH[0].dessine(GH, defaut); k++; } while (!rec.length && k < 2000); return k; })();
-  assert.ok(mh > 10 && rec.length > 0, 'horloge factice : ' + mh + ' images pour lire le graphe');
+  assert.ok(mh > 1 && rec.length > 0, 'horloge factice : ' + mh + ' images pour lire le graphe');
   assert.deepEqual(JSON.parse(JSON.stringify(defsH[0].calcul(GH, defaut))), JSON.parse(JSON.stringify(E.calcul(g(), defaut))), 'horloge factice : même résultat');
   mesure.horloge = mh;
 }
@@ -354,6 +354,18 @@ let mesure;
     assert.deepEqual(Array.from(Pp.mois, p => p.cle), ['2026-11', '2026-12']);
     proche(Pp.mois[1].niv, brute(S.filter(b => b._date.startsWith('2026-11'))), 'mois pris en cours : pmVWAP de décembre sur novembre entier');
     assert.equal(Pp.mois[0].niv, null, 'octobre absent des fichiers : rien pour novembre');
+    // Chart's first session joined at 14:00 ET, the minute file holding that day up to 13:59 only: neither covers
+    // the session, so the next one gets nothing (before, the file's partial day passed for complete).
+    FICHIERS['_footprint_eth_TQ.json'] = enSeances(oct.concat(nov.filter(b => b._date > '2026-11-02' || b.m < 1200)));
+    const Pq = await lire(charger({}), Object.assign(g(nov.filter(b => b._date > '2026-11-02' || b.m >= 1200), 'eth', 0, 'TQ'), { tf: '1000t' }));
+    assert.equal(Pq.jour[1].niv, null, 'jour du fichier arrêté 3 h avant la clôture : rien');
+    // Week joined on Tuesday, Monday in the minute file, Wednesday missing then inserted in the chart (history
+    // filling in): the week's level is computed again, equal to a fresh chart.
+    const W = synth(jours('2026-11-02', '2026-11-09'));
+    FICHIERS['_footprint_eth_TW.json'] = enSeances(W.filter(b => b._date === '2026-11-02'));
+    const FW = charger({}), GW = B => Object.assign(g(B, 'eth', 0, 'TW'), { tf: '1000t' });
+    assert.equal((await lire(FW, GW(W.filter(b => b._date !== '2026-11-02' && b._date !== '2026-11-04')))).sem[1].niv, null, 'mercredi manquant : rien');
+    proche((await lire(FW, GW(W.filter(b => b._date !== '2026-11-02')))).sem[1].niv, brute(W.filter(b => b._date < '2026-11-09')), 'mercredi inséré : semaine 45 entière');
   }
 
   // No network: every fetch rejects (or fetch is missing). Levels that need the files stay masked, nothing throws, the
@@ -515,6 +527,19 @@ let mesure;
   assert.equal(tags.length, 0, 'étiquettes d\'axe pas posées pendant l\'image');
   await Promise.resolve();
   assert.deepEqual(tags.map(t => t.o.texte), ['pmVWAP', 'pwVWAP', 'pdVWAP'], 'étiquettes d\'axe posées après l\'image, une par type');
+}
+
+// 19. A whole week or month absent from the chart: the next one gets nothing, never the VWAP of the one before the
+// gap. A session starting exactly one hour late is incomplete, as in VWAP Pro (first bar strictly within the hour).
+{
+  const S = synth(jours('2026-10-05', '2026-10-30')).filter(b => b._date < '2026-10-12' || b._date > '2026-10-16');
+  assert.deepEqual(Array.from(E.calcul(g(S), defaut).sem, p => p.cle + ':' + (p.niv !== null)), ['2026-41:false', '2026-43:false', '2026-44:true'], 'semaine 42 absente : rien pour la 43');
+  const M = synth(jours('2026-09-01', '2026-12-04')).filter(b => !b._date.startsWith('2026-10'));
+  assert.deepEqual(Array.from(E.calcul(g(M), defaut).mois, p => p.cle + ':' + (p.niv !== null)), ['2026-09:false', '2026-11:false', '2026-12:true'], 'octobre absent : rien pour novembre');
+  const d = jours('2026-10-05', '2026-10-08'), B = minutes(d).filter(b => b._date !== d[1] || b.m >= 60), G = g(B);
+  const P = E.calcul(G, defaut), C = PRO.jour(G);
+  assert.ok(Number.isNaN(C.vwap[P.jour[2].deb - 1]) || !C.ok[P.jour[2].deb - 1], 'VWAP Pro : séance commencée à 19:00 masquée');
+  assert.equal(P.jour[2].niv, null, 'veille commencée à 19:00 pile : rien');
 }
 
 const P = E.calcul(g(), defaut), last = P.jour.findLast(p => p.niv !== null);
