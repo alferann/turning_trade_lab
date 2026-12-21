@@ -462,6 +462,24 @@ const fin = (C, B, f) => C.vwap[B.findLastIndex(f)];
   assert.ok(Number.isNaN((await lire(defs[1], ticks(BT, 'AM'), avec({ anc: 'mois' })))[BT.length - 1]), 'jour d\'archive absent : mois masqué');
 }
 
+// 10e. TT fills a missing day in place: its filler bars (_trou) become the real bars, same count, same last bar. The
+// sums and the drawn curves are computed again, equal to a fresh instance; the replay's provisional candle (_trou and
+// _enCours) turning real at the end does not start everything over.
+{
+  const jF = db.sessions[db.sessions.length >> 1].date, i0 = bars.findIndex(b => b._date === jF);
+  const trou = bars.map(b => b._date === jF ? Object.assign({}, b, { _trou: true, lv: [] }) : b);
+  const traits = (X, G, r) => { X.calcul(G, r); rec.length = 0; X.dessine(G, r); return JSON.stringify(rec.filter(x => x.k === 'trait')); };
+  for (const anc of ['jour', 'sem']) {
+    const r = avec({ anc }), vu = (X, B) => Array.from(X.calcul(g(B, 'eth', i0), r).vwap.subarray(0, N)).map(v => Number.isNaN(v) ? null : v);
+    vu(A, trou); traits(A, g(trou, 'eth', i0), r);
+    assert.deepEqual(vu(A, bars), vu(defs[1], bars), anc + ' : comblement remplacé sur place, sommes = calcul neuf');
+    assert.equal(traits(A, g(bars, 'eth', i0), r), traits(defs[1], g(bars, 'eth', i0), r), anc + ' : comblement remplacé sur place, courbes redessinées');
+  }
+  const der = Object.assign({}, bars[N - 1], { m: bars[N - 1].m + 1 }), C = A.calcul(g(bars.concat([Object.assign({}, der, { _trou: true, _enCours: true, lv: [] })])), defaut), n0 = C.gen;
+  A.calcul(g(bars.concat([der])), defaut);
+  assert.equal(C.gen, n0, 'bougie provisoire du rejeu devenue réelle : pas de remise à zéro');
+}
+
 // 11. Budget: the cold compute spans several frames, never three in a row over 8 ms (TT's suspension rule, so a
 // lone GC pause does not fail the bench); then cached frames.
 {
