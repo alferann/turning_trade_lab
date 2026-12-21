@@ -29,6 +29,7 @@ node tests/cvd_div_test.mjs
 node tests/confluence_test.mjs
 node tests/vwap_pro_test.mjs
 node tests/pivots_test.mjs
+node tests/vwap_precedent_test.mjs
 node tests/noeuds_volume_test.mjs
 node tests/profil_periode_test.mjs
 node tests/absorption_test.mjs
@@ -60,6 +61,10 @@ VWAP ancré au choix sur la séance US (RTH), Asie, Europe, la journée, la sema
 ### Points pivots Pro, `pivots.js`
 
 PP, R1 à R3 et S1 à S3 journaliers, hebdomadaires et mensuels, chaque période allumée par sa case à cocher et tracée dans sa couleur, en marches sur l'historique. Formule classique, Fibonacci, Camarilla, Woodie ou DeMark, calcul possible sur RTH seul, réglages communs alignés sur l'étude « Points pivots » de TT 1.0. Une semaine ou un mois précédent incomplet dans l'historique ne donne pas de pivots. Prise en main : [`docs/pivots.md`](docs/pivots.md).
+
+### VWAP précédent, `vwap_precedent.js`
+
+Le VWAP final de la séance, de la semaine ISO et du mois précédents (pdVWAP, pwVWAP, pmVWAP), en ligne horizontale sur les barres de chaque période, en marches sur l'historique, chaque période allumée par sa case à cocher et tracée dans sa couleur. Calculé comme VWAP Pro avec sa source par défaut (volume par prix du footprint, sinon (H+L+C)/3 × volume) : la ligne prolonge le dernier point de sa courbe DVWAP, wVWAP ou mVWAP. Une période précédente incomplète ne donne rien ; ce que le graphe ne tient pas se lit dans le fichier minute des bougies et l'archive par jour. Prise en main : [`docs/vwap_precedent.md`](docs/vwap_precedent.md).
 
 ### Initial Balance, `initial_balance.js`
 
