@@ -387,5 +387,45 @@ const de = (B, f) => hlc(B.filter(f));
     assert.equal(Q.mois[0].niv, null, '1er octobre ' + nom + ' : mois masqué');
     assert.ok(Q.sem[0].niv && Q.jour[0].niv, nom + ' : semaine et veille, dans le fichier minute, tracées');
   }
+  const enSeances = B => ({ sessions: B.reduce((S, b) => { (S.at(-1) && S.at(-1).date === b._date ? S.at(-1) : (S.push({ date: b._date, bars: [] }), S.at(-1))).bars.push(b); return S; }, []) });
+  const novM = minutes(jours('2026-11-02', '2026-11-04'));
+  // Chart's first session joined at 14:00 ET, the minute file holding that day up to 13:59 only: neither covers the
+  // session, so the next one gets nothing (a file day cut hours before the close passed for complete).
+  FICHIERS['_footprint_eth_TQ.json'] = enSeances(novM.filter(b => b._date > '2026-11-02' || b.m < 1200));
+  const Pq = await lire(charger({}), Object.assign(g(novM.filter(b => b._date > '2026-11-02' || b.m >= 1200)), { sym: 'TQ', tf: '1000t' }), defaut);
+  assert.equal(Pq.jour[1].niv, null, 'jour du fichier arrêté 3 h avant la clôture : rien');
+  // Week joined on Tuesday, Monday in the minute file, Wednesday missing then inserted in the chart: computed again.
+  const W = synth(jours('2026-11-02', '2026-11-09')), FW = charger({}), GW = B => Object.assign(g(B), { sym: 'TW', tf: '1000t' });
+  FICHIERS['_footprint_eth_TW.json'] = enSeances(W.filter(b => b._date === '2026-11-02'));
+  assert.equal((await lire(FW, GW(W.filter(b => b._date !== '2026-11-02' && b._date !== '2026-11-04')), defaut)).sem[1].niv, null, 'mercredi manquant : rien');
+  const s45 = hlc(W.filter(b => b._date < '2026-11-09'));
+  proche(prix((await lire(FW, GW(W.filter(b => b._date !== '2026-11-02')), defaut)).sem[1].niv).PP, (s45.H + s45.L + s45.C) / 3, 'mercredi inséré : semaine 45 entière');
+  // RTH chart: minute file of RTH sessions (m from 09:30), the archive's ETH day cut to 09:30-16:00 (before, the whole
+  // ETH day of 1 October went into October's pivots).
+  const rth = B => B.filter(b => b.m >= 930 && b.m < 1320).map(b => Object.assign({}, b, { m: b.m - 930 }));
+  const octM = octobre.sessions.flatMap(s => s.bars);
+  FICHIERS['_footprint_T9.json'] = enSeances(rth(octM.filter(b => b._date > '2026-10-01')));
+  // 1 October in the archive with a low at 19:40 ET, outside RTH: it must not reach October's pivots.
+  const creux = { date: '2026-10-01', bars: octobre.sessions[0].bars.map(b => b.m === 100 ? Object.assign({}, b, { l: b.l - 500 }) : b) };
+  const oR = hlc(rth(octM));
+  proche(prix((await lire(charger(enHists('T9', archives([creux, octobre.sessions[1]]))), Object.assign(g(rth(novM), 'rth'), { sym: 'T9', tf: '1000t' }), defaut)).mois[0].niv).PP, (oR.H + oR.L + oR.C) / 3, 'graphe RTH : 1er octobre de l\'archive ramené à 09:30-16:00');
+}
+
+// 12. A whole week or month absent from the chart gives nothing to the next one, never the pivots of the one before
+// the gap. A missing day TT fills in place (filler bars become real, same count, same last bar) is computed again;
+// the replay's provisional candle (_trou and _enCours) turning real does not start everything over.
+{
+  const S = synth(jours('2026-10-05', '2026-10-30')).filter(b => b._date < '2026-10-12' || b._date > '2026-10-16');
+  assert.deepEqual(Array.from(E.calcul(g(S), defaut).sem, p => p.cle + ':' + !!p.niv), ['2026-41:false', '2026-43:false', '2026-44:true'], 'semaine 42 absente : rien pour la 43');
+  const M = synth(jours('2026-09-01', '2026-12-04')).filter(b => !b._date.startsWith('2026-10'));
+  assert.deepEqual(Array.from(E.calcul(g(M), defaut).mois, p => p.cle + ':' + !!p.niv), ['2026-09:false', '2026-11:false', '2026-12:true'], 'octobre absent : rien pour novembre');
+  const B = minutes(jours('2026-10-05', '2026-10-12')).filter(b => b.m % 120 === 0);
+  const trou = B.map(b => b._date === '2026-10-07' ? Object.assign({}, b, { _trou: true }) : b);
+  const lit = (X, sym = 'TROU') => JSON.parse(JSON.stringify(E.calcul(Object.assign(g(X), { sym, tf: 120 }), defaut)));
+  assert.equal(lit(trou).jour[3].niv, null, 'mercredi comblé : rien jeudi');
+  assert.deepEqual(lit(B), lit(B, 'TROU2'), 'comblement remplacé sur place : calcul neuf');
+  const der = Object.assign({}, B.at(-1), { m: B.at(-1).m + 120 }), G = X => Object.assign(g(X), { sym: 'TROU3', tf: 120 });
+  const R1 = E.calcul(G(B.concat([Object.assign({}, der, { _trou: true, _enCours: true })])), defaut);
+  assert.equal(E.calcul(G(B.concat([der])), defaut), R1, 'bougie provisoire du rejeu devenue réelle : cache gardé');
 }
 
