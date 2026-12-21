@@ -333,6 +333,188 @@ let mesure;
     assert.equal(Q.mois[0].niv, null, '1er octobre ' + nom + ' : mois masqué');
     assert.ok(Q.sem[0].niv !== null && Q.jour[0].niv !== null, nom + ' : semaine et veille, dans le fichier minute, tracées');
   }
+
+  // Tick chart whose history starts mid-session (Nov 2 from 05:00 ET): Nov 3 gets the whole Nov 2 from the minute file,
+  // never the VWAP of the partial session on the chart; with Nov 2 neither in the minute file nor in the archive, nothing.
+  {
+    const mi = nov.filter(b => b._date > '2026-11-02' || b.m >= 660);
+    FICHIERS['_footprint_eth_TM.json'] = enSeances(oct.concat(nov));
+    const Gm = Object.assign(g(mi, 'eth', 0, 'TM'), { tf: '1000t' });
+    const Pm = await lire(charger({}), Gm);
+    assert.equal(Pm.jour[0].date, '2026-11-02');
+    proche(Pm.jour[1].niv, brute(nov.filter(b => b._date === '2026-11-02')), 'première séance prise en cours : veille entière lue dans le fichier minute');
+    FICHIERS['_footprint_eth_TN.json'] = enSeances(oct);
+    const Pn = await lire(charger({}), Object.assign(g(mi, 'eth', 0, 'TN'), { tf: '1000t' }));
+    assert.equal(Pn.jour[1].niv, null, 'première séance prise en cours, absente des fichiers : rien, pas le VWAP de la séance partielle');
+    assert.ok(Pn.jour[2].niv !== null, 'la séance suivante garde son niveau du graphe');
+    // Chart joined mid-month (Nov 16): December's pmVWAP is the whole of November, its first half from the minute file.
+    const S = synth(jours('2026-11-02', '2026-12-02'));
+    FICHIERS['_footprint_eth_TP.json'] = enSeances(S.filter(b => b._date < '2026-11-30'));
+    const Pp = await lire(charger({}), Object.assign(g(S.filter(b => b._date >= '2026-11-16'), 'eth', 0, 'TP'), { tf: '1000t' }));
+    assert.deepEqual(Array.from(Pp.mois, p => p.cle), ['2026-11', '2026-12']);
+    proche(Pp.mois[1].niv, brute(S.filter(b => b._date.startsWith('2026-11'))), 'mois pris en cours : pmVWAP de décembre sur novembre entier');
+    assert.equal(Pp.mois[0].niv, null, 'octobre absent des fichiers : rien pour novembre');
+  }
+
+  // No network: every fetch rejects (or fetch is missing). Levels that need the files stay masked, nothing throws, the
+  // levels the chart holds are drawn, and the study does not ask for a redraw on every frame.
+  for (const [nom, fetchX] of [['fetch rejeté', () => Promise.reject(new TypeError('Failed to fetch'))], ['sans fetch', undefined]]) {
+    const d = [], redess = { n: 0 };
+    const ctxX = { HFQExt: { etude(x) { d.push(x); return true; }, redessiner() { redess.n++; } }, console, HFQSessions, Blob, Response, DecompressionStream, setTimeout,
+      HFQSymGuard: { histFile: (t, s) => t + '_' + s + '.json' } };
+    if (fetchX) ctxX.fetch = fetchX;
+    vm.runInContext(SRC, vm.createContext(ctxX));
+    const Gx = Object.assign(g(nov, 'eth', 0, 'OFF'), { tf: '1000t' });
+    let Q;
+    for (let k = 0; k < 3; k++) { Q = d[0].calcul(Gx, defaut); await servir(); }
+    Q = d[0].calcul(Gx, defaut);
+    assert.deepEqual([Q.mois[0].niv, Q.sem[0].niv, Q.jour[0].niv], [null, null, null], nom + ' : niveaux des fichiers masqués');
+    proche(Q.jour[1].niv, brute(nov.filter(b => b._date === '2026-11-02')), nom + ' : pdVWAP du graphe gardé');
+    rec.length = 0; d[0].dessine(Gx, defaut); await servir();
+    redess.n = 0; rec.length = 0;
+    for (let k = 0; k < 5; k++) { d[0].dessine(Gx, defaut); await servir(); }
+    assert.ok(rec.some(x => x.k === 'trait'), nom + ' : les niveaux du graphe sont tracés');
+    assert.equal(redess.n, 0, nom + ' : pas de redessin demandé à chaque image');
+  }
+}
+
+// 11. RTH chart: the day is the chart's RTH session (m 0 to 389 from 09:30), as VWAP Pro's daily anchor; each level
+// equals VWAP Pro's last DVWAP / wVWAP point. Thanksgiving (13:00) and the day after (13:15) are whole; an RTH session
+// stopped before noon, or opened after 10:30, gives nothing.
+{
+  const rthB = (dates, fins = {}, debuts = {}) => dates.flatMap((date, s) => Array.from({ length: fins[date] || 390 }, (_, m) => barre(date, s, m)).filter(b => b.m >= (debuts[b._date] || 0)));
+  const d = jours('2026-11-16', '2026-12-04'), B = rthB(d, { '2026-11-26': 210, '2026-11-27': 225 });
+  const G = g(B, 'rth', 0, 'RTH'), P = E.calcul(G, defaut);
+  assert.equal(P.jour.length, d.length, 'RTH : une période par séance');
+  assert.ok(P.jour.slice(1).every(p => p.niv !== null), 'RTH : séances pleines et écourtées, niveau partout');
+  assert.deepEqual(Array.from(P.sem, p => p.cle + ':' + (p.niv !== null)), ['2026-47:false', '2026-48:true', '2026-49:true'], 'RTH : semaines');
+  for (const t of ['jour', 'sem', 'mois']) {
+    const W = PRO[t](G);
+    P[t].forEach((p, k) => {
+      if (p.niv === null) return;
+      proche(p.niv, W.vwap[p.deb - 1], 'RTH ' + T[t] + ' ' + p.cle + ' = dernier point de VWAP Pro');
+      proche(p.niv, brute(B.slice(P[t][k - 1].deb, p.deb)), 'RTH ' + T[t] + ' ' + p.cle + ' brut');
+      controles++;
+    });
+  }
+  const jourDe = (X, date) => E.calcul(g(X, 'rth', 0), defaut).jour.find(p => p.date === date).niv;
+  assert.equal(jourDe(rthB(d, { '2026-11-18': 120 }), '2026-11-19'), null, 'RTH : veille arrêtée à 11:29, rien');
+  assert.equal(jourDe(rthB(d, {}, { '2026-11-18': 61 }), '2026-11-19'), null, 'RTH : veille ouverte à 10:31, rien');
+  proche(jourDe(B, '2026-11-30'), brute(B.filter(b => b._date === '2026-11-27')), 'RTH : lundi après le Black Friday (13:15)');
+}
+
+// 12. Year end: Dec 24 closes at 13:15, Dec 25 and Jan 1 are full CME closures (Fridays in 2026). ISO week 2026-53
+// (Dec 28-31) and the year change: every level is set, equal to VWAP Pro and the brute VWAP. Then Christmas and New
+// Year on Mondays (2028-12-25, 2029-01-01): weeks that open on a closed Monday are whole.
+{
+  const synthFin = (dates, fins = {}) => dates.flatMap((date, s) => [0, 690, (fins[date] || 1380) - 1].map(m => barre(date, s + m / 1000, m)));
+  const fete = (de, a, fermes, fins) => synthFin(jours(de, a).filter(x => !fermes.includes(x)), fins);
+  const verifie = (nom, B) => {
+    const G = g(B, 'eth', 0, 'AN' + nom), P = E.calcul(G, defaut);
+    for (const t of ['jour', 'sem', 'mois']) {
+      const W = PRO[t](G);
+      P[t].forEach((p, k) => {
+        if (p.niv === null) return;
+        proche(p.niv, W.vwap[p.deb - 1], nom + ' ' + T[t] + ' ' + p.cle + ' = dernier point de VWAP Pro');
+        proche(p.niv, brute(B.slice(P[t][k - 1].deb, p.deb)), nom + ' ' + T[t] + ' ' + p.cle + ' brut');
+        controles++;
+      });
+    }
+    return P;
+  };
+  const B = fete('2026-11-30', '2027-01-15', ['2026-12-25', '2027-01-01'], { '2026-12-24': 1155 }), P = verifie('2026', B);
+  assert.ok(P.jour.slice(1).every(p => p.niv !== null), 'fin d\'année : pdVWAP partout');
+  proche(P.jour.find(p => p.date === '2026-12-28').niv, brute(B.filter(b => b._date === '2026-12-24')), 'lundi 28 : VWAP du 24 décembre écourté');
+  proche(P.jour.find(p => p.date === '2027-01-04').niv, brute(B.filter(b => b._date === '2026-12-31')), 'lundi 4 janvier : VWAP du 31 décembre');
+  assert.deepEqual(Array.from(P.sem, p => p.cle + ':' + (p.niv !== null)), ['2026-49:false', '2026-50:true', '2026-51:true', '2026-52:true', '2026-53:true', '2027-01:true', '2027-02:true'], 'fin d\'année : semaines');
+  proche(P.sem.find(p => p.cle === '2027-01').niv, brute(B.filter(b => b._date >= '2026-12-28' && b._date <= '2026-12-31')), 'pwVWAP de 2027-01 sur la semaine 53');
+  assert.deepEqual(Array.from(P.mois, p => p.cle + ':' + (p.niv !== null)), ['2026-11:false', '2026-12:false', '2027-01:true'], 'fin d\'année : mois (novembre réduit au 30)');
+  proche(P.mois[2].niv, brute(B.filter(b => b._date.startsWith('2026-12'))), 'pmVWAP de janvier sur décembre');
+  const C = fete('2028-12-18', '2029-01-12', ['2028-12-25', '2029-01-01'], {}), Q = verifie('2028', C);
+  assert.deepEqual(Array.from(Q.sem, p => p.cle + ':' + (p.niv !== null)), ['2028-51:false', '2028-52:true', '2029-01:true', '2029-02:true'], 'semaines ouvertes sur un lundi fermé');
+  proche(Q.sem.find(p => p.cle === '2029-01').niv, brute(C.filter(b => b._date >= '2028-12-26' && b._date <= '2028-12-29')), 'pwVWAP de 2029-01 sur le 26 au 29 décembre');
+  proche(Q.jour.find(p => p.date === '2028-12-26').niv, brute(C.filter(b => b._date === '2028-12-22')), 'mardi après Noël un lundi : VWAP du vendredi');
+}
+
+// 13. Empty chart, then bars: nothing computed or drawn, no exception; once bars arrive, the same as a fresh chart.
+{
+  const vide = g([], 'eth', 0, 'VIDE');
+  const P = E.calcul(vide, defaut);
+  assert.deepEqual([P.jour.length, P.sem.length, P.mois.length], [0, 0, 0], 'graphe vide : aucune période');
+  rec.length = 0; tags.length = 0; E.dessine(vide, avec({ axe: true })); E.dessine(vide, avec({ axe: true }));
+  assert.equal(rec.length + tags.length, 0, 'graphe vide : rien dessiné');
+  const B = synth(jours('2026-10-05', '2026-10-16'));
+  assert.deepEqual(JSON.parse(JSON.stringify(E.calcul(g(B, 'eth', 0, 'VIDE'), defaut))), JSON.parse(JSON.stringify(E.calcul(g(B), defaut))), 'graphe vide puis rempli = calcul neuf');
+}
+
+// 14. Tick chart (g.tf a string): several bars per minute, fractional m; the levels are those of the one-minute chart
+// (same volume per price) and equal VWAP Pro's last point.
+{
+  const M = minutes(jours('2026-10-12', '2026-10-21'));
+  const ticks = M.flatMap(b => b.lv.length === 2 ? [Object.assign({}, b, { lv: [b.lv[0]] }), Object.assign({}, b, { m: b.m + 0.5, lv: [b.lv[1]] })] : [b]);
+  const G = Object.assign(g(ticks, 'eth', 0, 'TICK'), { tf: '500t' }), P = E.calcul(G, defaut), R = E.calcul(g(M), defaut);
+  for (const t of ['jour', 'sem']) {
+    const W = PRO[t](G);
+    assert.deepEqual(Array.from(P[t], p => p.niv !== null), Array.from(R[t], p => p.niv !== null), 'ticks ' + t + ' : mêmes niveaux que le graphe minute');
+    P[t].forEach((p, k) => { if (p.niv === null) return; proche(p.niv, R[t][k].niv, 'ticks ' + T[t] + ' ' + p.cle + ' = graphe minute'); proche(p.niv, W.vwap[p.deb - 1], 'ticks ' + T[t] + ' ' + p.cle + ' = VWAP Pro'); controles++; });
+  }
+}
+
+// 15. A tick chart's history grows at its left edge (TT loads past sessions one by one): bars inserted before the
+// first one; each step equals a fresh computation.
+{
+  // The incremental steps run back to back on one symbol; the fresh computations (other symbols) only afterwards.
+  const d = jours('2026-10-12', '2026-10-16'), B = minutes(d), pas = [3, 2, 0].map(k => B.filter(b => b._date >= d[k]));
+  const incr = pas.map(X => JSON.parse(JSON.stringify(E.calcul(g(X, 'eth', 0, 'GAUCHE'), defaut))));
+  pas.forEach((X, k) => assert.deepEqual(incr[k], JSON.parse(JSON.stringify(E.calcul(g(X), defaut))), 'historique rempli par la gauche, étape ' + k));
+}
+
+// 16. Interrupted halfway: the cold read spreads over frames (clock moving 1 ms per reading); a session is inserted
+// behind the read position between two frames. The study starts over and ends equal to a fresh computation.
+// The last bar then grows during a new cold read: counted once.
+{
+  const d = jours('2026-10-05', '2026-10-09'), B = minutes(d), A = B.filter(b => b._date !== d[1]);
+  const defsH = [];
+  vm.runInContext(SRC, vm.createContext({ HFQExt: { etude(x) { defsH.push(x); return true; } }, console, HFQSessions, performance: horloge() }));
+  const H = defsH[0];
+  rec.length = 0; H.dessine(g(A, 'eth', 0, 'INT'), defaut); H.dessine(g(A, 'eth', 0, 'INT'), defaut);
+  assert.equal(rec.length, 0, 'lecture à froid inachevée après deux images');
+  let k = 0;
+  do { rec.length = 0; H.dessine(g(B, 'eth', 0, 'INT'), defaut); k++; } while (!rec.length && k < 200);
+  assert.ok(rec.length > 0, 'dessin après reprise');
+  assert.deepEqual(JSON.parse(JSON.stringify(H.calcul(g(B, 'eth', 0, 'INT'), defaut))), JSON.parse(JSON.stringify(E.calcul(g(B), defaut))), 'séance insérée pendant la lecture à froid = calcul neuf');
+  // Growing last bar while the chart is read over several frames.
+  const C = minutes(jours('2026-10-12', '2026-10-15')).concat(minutes(['2026-10-16']).slice(0, 1).map(b => Object.assign({}, b, { _date: '2026-10-16' })));
+  const e = C.length - 2, grossie = q => C.slice(0, e).concat([Object.assign({}, C[e], { lv: C[e].lv.length ? C[e].lv.map(l => [l[0], l[1] + 40 * q, l[2] + 25 * q]) : [], v: C[e].v + 10 * q })]);
+  for (let q = 1; q <= 4; q++) { H.dessine(g(grossie(q), 'eth', 0, 'GROS'), defaut); }
+  const fin = grossie(4).concat([C[e + 1]]);
+  k = 0; do { rec.length = 0; H.dessine(g(fin, 'eth', 0, 'GROS'), defaut); k++; } while (!rec.length && k < 200);
+  const Pg = H.calcul(g(fin, 'eth', 0, 'GROS'), defaut);
+  proche(Pg.jour.at(-1).niv, brute(fin.filter(b => b._date === '2026-10-15')), 'barre grossie pendant la lecture à froid : comptée une fois');
+  assert.deepEqual(JSON.parse(JSON.stringify(Pg)), JSON.parse(JSON.stringify(E.calcul(g(fin), defaut))), 'barre grossie pendant la lecture à froid = calcul neuf');
+}
+
+// 17. Growing last bar at a week and month boundary (Friday Oct 30, 2026, month end): the bar grows three times, then
+// Monday's first bar opens a new week and month; pwVWAP and pmVWAP count the grown bar once, equal to a fresh computation.
+{
+  const B = synth(jours('2026-10-01', '2026-10-30')), e = B.length - 1, lun = barre('2026-11-02', 99, 0);
+  const grossie = q => B.slice(0, e).concat([Object.assign({}, B[e], { lv: B[e].lv.map(l => [l[0], l[1] + 70 * q, l[2] + 45 * q]) })]);
+  for (let q = 1; q <= 3; q++) E.calcul(g(grossie(q), 'eth', 0, 'BORD'), defaut);
+  const fin = grossie(3).concat([lun]), P = E.calcul(g(fin, 'eth', 0, 'BORD'), defaut);
+  proche(P.sem.at(-1).niv, brute(fin.filter(b => b._date >= '2026-10-26' && b._date <= '2026-10-30')), 'pwVWAP : barre grossie comptée une fois');
+  proche(P.mois.at(-1).niv, brute(fin.filter(b => b._date.startsWith('2026-10'))), 'pmVWAP : barre grossie comptée une fois');
+  assert.deepEqual(JSON.parse(JSON.stringify(P)), JSON.parse(JSON.stringify(E.calcul(g(fin), defaut))), 'bord de semaine et de mois = calcul neuf');
+}
+
+// 18. Axis labels go through etiqAxe: with a real canvas context they are posted once the frame is done (microtask),
+// for the current period of each type only; without one, directly.
+{
+  const B = synth(jours('2026-09-01', '2026-10-16')), ctx = { getTransform: () => ({}), setTransform() {}, save() {}, restore() {} };
+  const G = Object.assign(g(B, 'eth', 0, 'AXE'), { ctx });
+  tags.length = 0; E.dessine(G, avec({ axe: true }));
+  assert.equal(tags.length, 0, 'étiquettes d\'axe pas posées pendant l\'image');
+  await Promise.resolve();
+  assert.deepEqual(tags.map(t => t.o.texte), ['pmVWAP', 'pwVWAP', 'pdVWAP'], 'étiquettes d\'axe posées après l\'image, une par type');
 }
 
 const P = E.calcul(g(), defaut), last = P.jour.findLast(p => p.niv !== null);
