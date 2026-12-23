@@ -460,7 +460,7 @@ function brique(g, i, b){
 function enCours(g0, g, n, nf, tf, RL, D0, Td){
   var b0 = g0.barre((g0.n | 0) - 1), bl = nf < n ? g.barre(n - 1) : b0, pl = g.barre(nf - 1);
   if(!bl || (bl._trou && nf < n) || !pl || pl._trou || !b0){ C.attK = ''; return null; }
-  var cle = [n, nf, cleBarre(bl), cleBarre(b0), C.ri].join('|');
+  var cle = [n, nf, cleBarre(bl), cleBarre(b0), !!b0._trou, C.ri].join('|');
   if(tf && C.attK === cle) return C.att;
   var sa = sautEntre(g, pl, bl, tf, Td);
   if(sa === null){ C.attK = ''; return undefined; }

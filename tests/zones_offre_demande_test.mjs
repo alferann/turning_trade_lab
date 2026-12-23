@@ -864,3 +864,21 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   assert.ok(l4.jeu.length, 'des zones en jeu à la bougie provisoire');
   assert.deepEqual(l4.E, l4.jeu.map(z => z.dem ? z.hi : z.lo).sort(), 'bougie provisoire : roulement pas encore atteint');
 }
+
+// 22. Eighth reading (2026-12-23): one study through the replay's provisional candle, its first trade,
+// then stepping back before it: labels at birth prices, shifted, at birth prices again.
+{
+  const E1 = 65.25, d0 = JOURS[2];
+  const SESSu = R.map((s, q) => ({ date: JOURS[q], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const q = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== q) out.push({ _date: s.date, m: q, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const av = SESSu.filter(s => s.date < d0), p0 = SESSu.find(s => s.date === d0).bars[0];
+  const T = ROULE([{ jour: d0, seance: d0, min_et: -360, de: 'ESZ6', vers: 'ESH7', ecart: E1, minutes: 1400 }], { caSessJouees: () => av, SESSION_START_MIN: -360 });
+  const vu = prov => { const H1 = [...agr(av, 60), Object.assign({ _date: d0, m: 0, o: p0.o + E1, h: p0.h + E1, l: p0.l + E1, c: p0.c + E1 }, prov ? { _trou: true, _enCours: true } : {})];
+    const E = [], G = g(H1, { tf: 60, ctx: { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} }, etiquette: p => E.push(p) });
+    tout(T, G, avec({ axe: true })); T.dessine(G, avec({ axe: true })); return { E: E.sort(), jeu: Array.from(T.calcul(G, avec({ axe: true })).Z).filter(z => z.f < 0) }; };
+  const a = vu(true), b = vu(false), c = vu(true);
+  assert.ok(a.jeu.length, 'des zones en jeu (22)');
+  const nais = a.jeu.map(z => z.dem ? z.hi : z.lo).sort();
+  assert.deepEqual([a.E, b.E, c.E], [nais, a.jeu.map(z => (z.dem ? z.hi : z.lo) + E1).sort(), nais], 'même étude : provisoire, premier échange, retour avant');
+}
