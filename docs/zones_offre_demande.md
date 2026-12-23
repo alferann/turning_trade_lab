@@ -25,6 +25,7 @@ Une base suivie d'un départ violent marque un endroit où des ordres n'ont pas 
 - Zones vertes : demande. Zones rouges : offre.
 - Partie pleine : zone fraîche. Partie atténuée : zone testée, depuis la bougie du premier contact.
 - Zone qui s'arrête avant le bord droit : cassée par une clôture, ou arrêtée par un trou de données.
+- Zone en marche d'escalier au trait de roulement de TT (« NQH7 », par exemple) : TT ne raccorde pas les contrats, le prix y saute de l'écart entre les deux échéances. La zone continue, décalée de l'écart que TT a mesuré ce jour-là sur les deux échéances (celui de l'infobulle du trait), et reste à son prix d'origine avant le trait. Sans écart mesuré (« Écart non mesuré » dans l'infobulle), les zones en cours s'arrêtent à la bougie d'avant le trait.
 - Le type du motif (RBR, DBR, RBD, DBD) en haut à gauche de chaque zone assez haute.
 
 ## Réglages
@@ -61,6 +62,7 @@ Les blocs d'ordres de LuxAlgo, sur les mêmes zones : 7 sur 9 au mieux, avec tro
 - Blocs d'ordres : un sommet ou un creux n'est connu que N bougies après lui, donc un bloc n'apparaît qu'à la cassure qui suit.
 - Barres closes seulement : la bougie en cours ne crée, ne teste ni ne casse aucune zone avant sa clôture.
 - Données manquantes (barre de comblement, plus de 10 minutes sans barre au-delà d'une barre, jour ouvré manquant, séance coupée ou entamée en retard, trous connus de TT sur un graphe en ticks, volume ou range) : toutes les zones en cours s'arrêtent à la barre d'avant, et aucune base, aucun départ ni range moyen n'est pris à travers le trou. Les clôtures anticipées du CME (Thanksgiving, son lendemain, le 24 décembre) ne sont pas des trous ; un 3 juillet écourté en serait un.
+- Roulement d'échéance : l'écart est celui que TT a mesuré sur les deux contrats, pas un prix ajusté ; une zone décalée est donc approchée à l'écart près du jour de la mesure. La bougie qui contient la bascule mélange les deux contrats : elle ne crée, ne teste ni ne casse aucune zone, et aucune base, aucun départ ni range moyen n'est pris à travers la bascule. Si TT n'a pas encore lu ses roulements, l'étude dessine comme avant, puis se recalcule quand ils arrivent.
 - Sur un graphe en minutes court, beaucoup de zones : monter le départ minimal ou cacher les zones cassées.
 - Aucune lecture du volume ni du delta : la zone vient de la forme des bougies seule.
 
@@ -93,6 +95,7 @@ A base followed by a sharp departure marks a place where orders were not all fil
 - Green zones: demand. Red zones: supply.
 - Solid part: fresh zone. Dimmed part: tested zone, from the candle of the first touch.
 - A zone that stops before the right edge: broken by a close, or stopped by a data gap.
+- A zone stepping at TT's roll line ("NQH7", for instance): TT does not join contracts, price jumps there by the spread between the two expiries. The zone carries on, shifted by the spread TT measured that day on both expiries (the one in the line's tooltip), and stays at its original price before the line. Without a measured spread ("Écart non mesuré", spread not measured, in the tooltip), running zones stop at the candle before the line.
 - The pattern type (RBR, DBR, RBD, DBD) at the top left of each zone tall enough.
 
 ## Settings
@@ -129,5 +132,6 @@ LuxAlgo's order blocks, on the same zones: 7 out of 9 at best, with three times 
 - Order blocks: a swing high or low is only known N candles after it, so a block only appears at the break that follows.
 - Closed bars only: the running candle creates, tests or breaks no zone before it closes.
 - Missing data (filler bar, more than 10 minutes without a bar beyond one bar, missing business day, session cut or joined late, gaps known to TT on a tick, volume or range chart): every running zone stops at the bar before, and no base, departure or average range is taken across the gap. The CME's early closes (Thanksgiving, the day after, December 24) are not gaps; a shortened July 3 would be one.
+- Contract roll: the spread is the one TT measured on both contracts, not an adjusted price; a shifted zone is therefore approximate, to within the spread of the measurement day. The candle holding the switch mixes both contracts: it creates, tests or breaks no zone, and no base, departure or average range is taken across the switch. If TT has not read its rolls yet, the study draws as before, then recomputes when they arrive.
 - On a short minute chart, many zones: raise the minimum departure or hide broken zones.
 - No volume or delta reading: a zone comes from the shape of the candles alone.

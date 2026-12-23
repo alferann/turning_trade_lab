@@ -3,7 +3,8 @@
 // departure leg of two candles),
 // then on real ES bars baked by Turning Trade against a brute force, bar-by-bar growth with a live
 // bar, history inserted in the middle, missing data (filler bars, 20 minutes missing, missing
-// business day, session cut or joined late, the CME's early closes, TT's holes on tick charts), drawing
+// business day, session cut or joined late, the CME's early closes, TT's holes on tick charts), contract
+// rolls (zones shifted by the measured spread, stopped without one, nothing read across), drawing
 // and cost.
 // Run: node tests/zones_offre_demande_test.mjs   (from the repo root; TT_DATA overrides the data folder)
 import fs from 'node:fs';
@@ -294,23 +295,150 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   assert.ok(['20m', '45m', '2h'].every(u => textes.some(t => t.endsWith(' ' + u))), 'unité dans l\'étiquette');
 }
 
+// 11. Contract roll (TT does not join contracts: price jumps by the spread between them). A zone still in
+// play when the contract changes carries on, its bounds shifted by the spread TT measured (HFQRoulement),
+// at its birth price before; without a measured spread, zones stop at the bar before, like on a gap. No
+// base, departure, average range or swing is read across the switch; a bar holding both contracts is
+// neutral. Brute force: the zones of one continuous contract (prices before the shift), cut into
+// stretches at each roll for detection, lives running across.
+const ROULE = (liste, extra = {}) => frais(Object.assign({ HFQRoulement: { liste: () => liste.slice() } }, extra));
+const netR = Z => Array.from(Z, z => Object.assign(net([z])[0], { e: z.e, R: Array.from(z.R || [], p => [p[0], p[1]]) }));
+// Prices of B shifted from each roll's bar i on by its spread (or by `saut` when it is not measured).
+const decale = (B, rolls) => B.map((b, i) => { const e = rolls.reduce((s, x) => s + (i >= x.i ? (x.e ?? x.saut) : 0), 0);
+  return e ? Object.assign({}, b, { o: b.o + e, h: b.h + e, l: b.l + e, c: b.c + e }) : b; });
+// rolls: [{i first bar of the new contract, e spread, mixte: bar i - 1 holds both contracts}].
+function attenduRoul(B, rolls, r = defaut) {
+  const C = B.slice(0, -1), mix = new Set(rolls.filter(x => x.mixte).map(x => x.i - 1));
+  const keep = C.map((b, i) => i).filter(i => !mix.has(i)), bornes = [0, ...rolls.map(x => x.i), Infinity], Z = [];
+  for (let s = 0; s + 1 < bornes.length; s++) {
+    // Zones born on a later contract: bounds at that contract's prices.
+    const o = keep.slice(keep.indexOf(bornes[s])), at = j => j < 0 ? -1 : o[j], b0 = rolls.reduce((t, x) => t + (x.i <= bornes[s] ? x.e : 0), 0);
+    for (const z of ref(o.map(i => C[i]), r, 0, false)) {
+      const y = Object.assign({}, z, { a: at(z.a), d: at(z.d), k: at(z.k), t: at(z.t), f: at(z.f), hi: z.hi + b0, lo: z.lo + b0 });
+      if (y.k >= bornes[s + 1]) continue;
+      let e = 0; const R = [];
+      for (const x of rolls) if (x.i > bornes[s] && (y.f < 0 || y.f >= x.i)) { e += x.e; R.push([x.i, e]); }
+      Z.push(Object.assign(y, { e, R }));
+    }
+  }
+  return Z;
+}
+// Roll entry as the hub gives it: session date and minutes ET (18:00 ET the day before = -360).
+const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._date, min_et: -360 + B[i].m, de: 'ESZ6', vers, ecart: e, minutes: e === null ? null : 1200 });
+{
+  // Two measured rolls: at a session open crossed by a zone, then halfway through the rest of the
+  // longest life among zones crossing it, so that one zone is shifted twice whatever the archive holds.
+  const Z0 = zones(bars), fin = z => z.f < 0 ? N - 2 : z.f, s1 = R[0].bars.length, s2 = s1 + R[1].bars.length;
+  const s0 = [s1, s2, s2 + R[2].bars.length].find(s => Z0.some(z => z.k < s - 1 && fin(z) > s + 4));
+  assert.ok(s0, 'une zone en jeu à travers une ouverture de séance');
+  const i2 = Math.floor((s0 + Math.max(...Z0.filter(z => z.k < s0 - 1).map(fin))) / 2);
+  const rolls = [{ i: s0, e: 65.25 }, { i: i2, e: -60.75 }];
+  const B = decale(bars, rolls), liste = rolls.map(x => entree(B, x.i, x.e));
+  const Z = netR(tout(ROULE(liste), g(B)).Z);
+  assert.deepEqual(Z, attenduRoul(bars, rolls), 'deux roulements mesurés');
+  assert.ok(Z.some(z => z.R.length === 2 && z.e === 4.5), 'zone décalée deux fois, écarts cumulés');
+  assert.ok(!Z.some(z => [z.d, z.k].some(i => i === s0 || i === i2)), 'la bougie de bascule ne crée pas de zone');
+  // Without roll data, the jump is read as a market move: other zones.
+  const sans = net(tout(frais(), g(B)).Z);
+  assert.notDeepEqual(sans, net(Z), 'sans roulement, le saut change les zones');
+  for (const extra of [{}, { HFQRoulement: { liste() { throw new Error('x'); } } }, { HFQRoulement: {} }])
+    assert.deepEqual(net(tout(frais(extra), g(B)).Z), sans, 'pas de roulement lisible : l\'étude d\'avant');
+  assert.deepEqual(net(tout(ROULE(rolls.map(x => entree(B, x.i, x.e, 'NQH7'))), g(B)).Z), sans, 'roulement d\'une autre racine ignoré');
+  // Tick chart (no bar duration): same zones, the roll falls on the bar starting at its minute.
+  assert.deepEqual(netR(tout(ROULE(liste), g(B, { tf: '500t' })).Z), attenduRoul(bars, rolls), 'graphe en ticks');
+  // Spread not measured: zones in play stop at the bar before, nothing read across, like a gap.
+  const nul = [{ i: s0, e: null, saut: 65.25 }], Bn = decale(bars, nul);
+  const Zn = net(tout(ROULE(nul.map(x => entree(Bn, x.i, null))), g(Bn)).Z);
+  assert.deepEqual(Zn, attendu(Bn, [s0]), 'écart non mesuré : arrêt à la bascule');
+  assert.ok(Zn.some(z => z.u && z.f === s0 - 1), 'zones arrêtées à la barre d\'avant');
+  // Bar by bar across the second roll, the live bar flat then whole; history inserted in the middle;
+  // the roll list arriving after a first computation: all equal to a fresh compute.
+  const T = ROULE(liste), K = Math.min(N - 600, i2 - 100), P = B.slice(0, K);
+  tout(T, g(P));
+  for (let k = K; k < N; k++) {
+    P.push(Object.assign({}, B[k], { h: B[k].o, l: B[k].o, c: B[k].o }));
+    tout(T, g(P));
+    P[k] = B[k];
+    tout(T, g(P));
+  }
+  assert.deepEqual(netR(tout(T, g(P)).Z), attenduRoul(bars, rolls), 'roulement barre par barre');
+  const U = ROULE(liste);
+  tout(U, g(B.filter(b => b._date !== B[s0]._date)));
+  assert.deepEqual(netR(tout(U, g(B)).Z), attenduRoul(bars, rolls), 'historique inséré au milieu');
+  const L = [], V = ROULE(L);
+  tout(V, g(B));
+  L.push(...liste);
+  assert.deepEqual(netR(tout(V, g(B)).Z), attenduRoul(bars, rolls), 'liste des roulements arrivée après le calcul');
+  // Drawing: a zone crossing a roll in two pieces, birth price up to the roll bar, shifted from it on.
+  const rects = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { rects.push([x, y, w, h]); }, fill() {} };
+  const etiq = [], G = g(B, { ctx, y: v => -v, etiquette: (p, o) => etiq.push(p) });
+  T.dessine(G, avec({ axe: true }));
+  const z = Z.find(y => y.R.length && (y.f < 0 || y.f > y.R[0][0] + 1));
+  assert.ok(z, 'une zone décalée qui dure après la bascule');
+  const i1 = z.R[0][0], z1 = z.hi + z.R[0][1];
+  assert.ok(rects.some(q => q[1] === -z.hi && q[0] + q[2] === i1) && rects.some(q => q[1] === -z1 && q[0] === i1), 'deux morceaux, de part et d\'autre de la bascule');
+  assert.ok(!rects.some(q => (q[1] === -z1 || q[1] === -z.hi) && q[0] < i1 && q[0] + q[2] > i1), 'aucun morceau à travers la bascule');
+  const enJeu = Z.filter(y => y.f < 0);
+  assert.deepEqual(etiq.slice().sort(), enJeu.map(y => (y.dem ? y.hi : y.lo) + y.e).sort(), 'étiquettes d\'axe au prix décalé');
+}
+
+// 12. Contract roll on the detection timeframe: minutes of the page shifted from minute M of a session
+// (60 for NQ on 2026-12-16, 19:00 ET), a 2H chart searched on 20 and 45 minutes. The 45-minute bar and
+// the 2H candle holding minute M hold both contracts: neutral, the new contract starts on the next one.
+// M is the first one inside both bars where a 45-minute zone is in play and lasts past the next 2H candle.
+{
+  const E = 281.25;
+  const SESSu = R.map((s, k) => ({ date: JOURS[k], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const k = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== k) out.push({ _date: s.date, m: k, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const pos = (B, U, d, M) => { const i = B.findIndex(b => b._date === d && b.m >= M); return { i, e: E, mixte: B[i - 1]._date === d && B[i - 1].m + U > M }; };
+  const B45 = agr(SESSu, 45), Z0 = net(tout(frais(), g(B45, { tf: 45 })).Z);
+  let d2, M;
+  for (const d of JOURS.slice(1)) for (let m = 5; m < 1380 && !d2; m += 5) {
+    const i = m % 45 && m % 120 ? pos(B45, 45, d, m).i : -1, t2 = Math.ceil(m / 120) * 120;
+    if (i > 0 && Z0.some(z => z.k < i - 1 && (z.f < 0 || B45[z.f]._date > d || B45[z.f].m >= t2 + 120))) { d2 = d; M = m; }
+  }
+  assert.ok(d2, 'une zone de 45 min en jeu à un point de bascule');
+  const SESS = SESSu.map(s => ({ date: s.date, bars: s.bars.map(b => s.date > d2 || (s.date === d2 && b.m >= M) ? { m: b.m, o: b.o + E, h: b.h + E, l: b.l + E, c: b.c + E } : b) }));
+  const liste = [{ jour: d2, seance: d2, min_et: -360 + M, de: 'ESZ6', vers: 'ESH7', ecart: E, minutes: 1199 }];
+  const voulu = U => { const Bu = agr(SESSu, U), x = pos(Bu, U, d2, M); return { x, Z: attenduRoul(Bu, [x]) }; };
+  const [v20, v45, v120] = [20, 45, 120].map(voulu);
+  assert.ok(v45.x.mixte && v120.x.mixte, 'bascule dans une barre en 45 min et 2H');
+  const H2 = agr(SESS, 120), G2 = g(H2, { tf: 120 }), M45k = i => B45[i];
+  const T = ROULE(liste, { RAW_SESS: SESS });
+  const Z45 = netR(tout(T, G2).Z);
+  assert.deepEqual(Z45, v45.Z, 'unité auto 45 min : barre mixte neutre');
+  assert.deepEqual(netR(tout(ROULE(liste), g(agr(SESS, 45), { tf: 45 })).Z), v45.Z, 'graphe 45 min, même roulement');
+  const P = tout(ROULE(liste, { RAW_SESS: SESS }), G2, avec({ unite: 'multi' }));
+  assert.deepEqual(Array.from(P.etats, e => netR(e.Z)), [v20.Z, v45.Z, v120.Z], 'plusieurs unités : chaque unité avec son roulement');
+  assert.deepEqual(netR(tout(ROULE(liste, { RAW_SESS: SESS }), G2, avec({ unite: 0 })).Z), v120.Z, 'unité « Graphe » : bougie 2H mixte neutre');
+  // Drawn on the 2H chart: the shift starts on the first 2H candle of the new contract, TT's line.
+  const rects = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { rects.push([x, y, w, h]); }, fill() {} };
+  T.dessine(g(H2, { tf: 120, ctx, y: v => -v }), defaut);
+  const trait = H2.findIndex(b => b._date === d2 && b.m >= M), z = Z45.find(y => y.R.length === 1 && (y.f < 0 || H2.findLastIndex(b => b._date < M45k(y.f)._date || (b._date === M45k(y.f)._date && b.m <= M45k(y.f).m)) > trait));
+  assert.equal(H2[trait].m, Math.ceil(M / 120) * 120, 'trait de TT sur la bougie 2H suivante');
+  assert.ok(rects.some(q => q[1] === -(z.hi + E) && q[0] === trait) && rects.some(q => q[1] === -z.hi && q[0] + q[2] === trait), 'zone de 45 min coupée au trait de TT');
+}
+
 // 10. Order blocks (LuxAlgo's Order Blocks & Breaker Blocks rules, no breakers): a swing high is bar
 // i - L above the L bars after it (lows mirrored), highs and lows alternating; on the first close above
 // the last swing high, the block is the bar with the lowest low between the swing and the break bar
 // (earliest on ties), its whole range; ended when a body goes beyond its far edge.
 {
-  const obRef = (B, L) => {
-    const Z = []; let sh = null, sl = null, os = 0;
+  // coupes: contract rolls, where swings start again (blocks in play carry on).
+  const obRef = (B, L, coupes = []) => {
+    const Z = []; let sh = null, sl = null, os = 0, seg = 0;
     const bloc = (s, i, up) => { let k = s + 1 < i ? i - 1 : s;
       for (let j = k; j > s; j--) if (up ? B[j].l <= B[k].l : B[j].h >= B[k].h) k = j;
       Z.push({ a: k, d: k, k: i, hi: B[k].h, lo: B[k].l, dem: up, typ: 'OB', t: -1, f: -1, u: false }); };
     for (let i = 0; i < B.length - 1; i++) {
       const b = B[i];
+      if (coupes.includes(i)) { sh = sl = null; os = 0; seg = i; }
       for (const z of Z) if (z.f < 0 && z.k < i) {
         if (z.dem ? Math.min(b.o, b.c) < z.lo : Math.max(b.o, b.c) > z.hi) { z.f = i; continue; }
         if (z.t < 0 && (z.dem ? b.l <= z.hi : b.h >= z.lo)) z.t = i;
       }
-      if (i >= L) { const p = B[i - L], s = B.slice(i - L + 1, i + 1);
+      if (i - L >= seg) { const p = B[i - L], s = B.slice(i - L + 1, i + 1);
         if (s.every(q => q.h < p.h) && os !== 1) { os = 1; sh = { i: i - L, p: p.h, x: false }; }
         else if (s.every(q => q.l > p.l) && os !== -1) { os = -1; sl = { i: i - L, p: p.l, x: false }; } }
       if (sh && !sh.x && b.c > sh.p) { sh.x = true; bloc(sh.i, i, true); }
@@ -328,14 +456,23 @@ const zones = (B, r = defaut, extra) => net(tout(frais(), g(B, extra), r).Z);
   tout(T, g(B), avec({ methode: 'lux' }));
   for (let k = K; k < N; k++) { B.push(bars[k]); T.calcul(g(B), avec({ methode: 'lux' })); }
   assert.deepEqual(net(tout(T, g(B), avec({ methode: 'lux' })).Z), obRef(bars, 10), 'blocs d\'ordres barre par barre');
+  // Contract roll: blocks in play shifted by the spread, swings start again on the new contract.
+  const y = obRef(bars, 10).find(z => (z.f < 0 ? N - 2 : z.f) - z.k > 20);
+  const i1 = y.k + 10, rolls = [{ i: i1, e: 65.25 }], liste = [entree(bars, i1, 65.25)];
+  const Zr = netR(tout(ROULE(liste), g(decale(bars, rolls)), avec({ methode: 'lux' })).Z);
+  const voulu = obRef(bars, 10, [i1]).map(z => Object.assign(z, z.k < i1 && (z.f < 0 || z.f >= i1) ? { e: 65.25, R: [[i1, 65.25]] } : { e: 0, R: [] },
+    z.k >= i1 ? { hi: z.hi + 65.25, lo: z.lo + 65.25 } : {}));
+  assert.deepEqual(Zr, voulu, 'blocs d\'ordres au roulement');
+  assert.ok(Zr.some(z => z.R.length), 'bloc décalé');
 }
 
 // 7. Cost: cold pass over six times the archive, never three frames over 8 ms in a row, then warm
-// frames on a live tick.
+// frames on a live tick, with contract rolls.
 {
   const B = Array.from({ length: 6 }, () => bars).flat().map((b, i) => Object.assign({}, b, { _date: '2026-11-05', m: i }));
   const ctx = { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} };
-  const T = frais(), G = g(B, { ctx, premiere: B.length - 300, derniere: B.length - 1 });
+  // Four rolls on the way, measured or not, so their reading counts in the cost.
+  const T = ROULE([5000, 12000, 20000, 33000].map((m, k) => ({ seance: '2026-11-05', min_et: m - 360, de: 'ESZ6', vers: 'ESH7', ecart: k === 2 ? null : 10.25 }))), G = g(B, { ctx, premiere: B.length - 300, derniere: B.length - 1 });
   let suite = 0, pire = 0, images = 0;
   for (; images < 1e4; images++) {
     const t = performance.now(); T.dessine(G, defaut); const d = performance.now() - t;
