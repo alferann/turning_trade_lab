@@ -950,3 +950,39 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   assert.ok(Zx.some(z => z.a === y.a && z.dem && z.f === s0 + k + 1), 'range : vraies barres à l\'heure du saut lues, la zone casse');
   assert.ok(!Zx.some(z => z.k >= s0 && z.k < s0 + k), 'range : aucune zone née des briques du saut');
 }
+
+// 26. Eleventh reading (2026-12-23). One study through the 45-minute bar of block 24's roll, minute by
+// minute: stopped from the first minute of the new contract. Range chart, the jump inside a mixed bar:
+// the real bars after it, going down at one instant under a shifted demand zone, are read (the jump's
+// direction is the measured spread's, not that of the first bar after the mixed one).
+{
+  const E1 = 65.25;
+  const SESSu = R.map((s, q) => ({ date: JOURS[q], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const q = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== q) out.push({ _date: s.date, m: q, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const B45 = agr(SESSu, 45), Z45 = net(tout(frais(), g(B45, { tf: 45 })).Z);
+  let d2, M;
+  for (const d of JOURS.slice(1)) for (let m = 5; m < 1300 && !d2; m += 5) {
+    const i = m % 45 && m % 120 ? B45.findIndex(b => b._date === d && b.m + 45 > m) : -1;
+    if (i > 0 && Z45.some(z => z.k < i - 1 && (z.f < 0 || z.f > i + 1))) { d2 = d; M = m; }
+  }
+  const fin45 = Math.ceil(M / 45) * 45, S = SESSu.filter(s => s.date <= d2).map(s => s.date < d2 ? s : { date: s.date, bars: s.bars.filter(b => b.m < fin45 + 5) });
+  const vivant = S.map(s => s.date < d2 ? s : { date: s.date, bars: [] }), cur = vivant.at(-1), src = S.at(-1).bars;
+  const T = ROULE([{ jour: d2, seance: d2, min_et: -360 + M, de: 'ESZ6', vers: 'ESH7', ecart: null, minutes: null }], { RAW_SESS: vivant, SESSION_START_MIN: -360 });
+  const vu = () => { const E = [], G = g(agr(vivant, 120), { tf: 120, ctx: { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} }, etiquette: p => E.push(p) });
+    tout(T, G, avec({ axe: true })); T.dessine(G, avec({ axe: true })); return E.sort(); };
+  let a6 = null;
+  for (const b of src) { cur.bars.push(b); const E = vu(); if (b.m === Math.min(M + 6, fin45 - 1)) a6 = E; }
+  assert.ok(a6, 'minute de contrôle atteinte');
+  assert.deepEqual(a6, vu(), 'même étude minute par minute : arrêt dès le nouveau contrat');
+  // Range chart, the jump inside bar s0 - 1 (it starts on the old contract and closes on the new one).
+  const Z0 = zones(bars), fin = z => z.f < 0 ? N - 2 : z.f, s1 = R[0].bars.length, s2 = s1 + R[1].bars.length;
+  const s0 = [s1, s2, s2 + R[2].bars.length].find(s => Z0.some(z => z.dem && z.k < s - 1 && fin(z) > s + 4));
+  const y = Z0.find(z => z.dem && z.k < s0 - 1 && fin(z) > s0 + 4), B = decale(bars, [{ i: s0, e: E1 }]), c0 = bars[s0 - 1].c;
+  const mx = Object.assign({}, bars[s0 - 1], { c: c0 + E1, h: Math.max(bars[s0 - 1].h, c0 + E1) }), t1 = { _date: bars[s0 - 1]._date, m: bars[s0 - 1].m + 1 / 60 };
+  const cb = y.lo + E1 - 1, x1 = Object.assign({}, t1, { o: cb + 0.5, h: cb + 0.5, l: cb, c: cb }), x2 = Object.assign({}, t1, { o: cb, h: cb, l: cb - 0.25, c: cb - 0.25 });
+  const Bm = [...B.slice(0, s0 - 1), mx, x1, x2, Object.assign({}, B[s0], t1), ...B.slice(s0 + 1)];
+  const lm = [Object.assign(entree(B, s0 - 1, E1), { min_et: -360 + bars[s0 - 1].m + 0.5 / 60 })];
+  const Zm = Array.from(tout(ROULE(lm), g(Bm, { tf: '1rng' })).Z);
+  assert.ok(Zm.some(z => z.a === y.a && z.dem && z.f === s0 + 1), 'range, saut dans une barre mixte : vraies barres lues, la zone casse');
+}

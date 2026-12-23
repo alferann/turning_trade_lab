@@ -429,7 +429,7 @@ function roule(g, i, b, tf, RL, D0){
   if(!o.vu) return false;
   C.ri = o.ri;
   var is = o.mixte ? i + 1 : i;
-  if(C.px) C.js = is;
+  if(C.px){ C.js = is; C.jd = o.e ? Math.sign(o.e) : 0; }
   if(o.nul) fermer(i - 1);
   else if(o.e) for(var j = 0; j < C.act.length; j++){ var z = C.act[j]; z.e += o.e; (z.R || (z.R = [])).push([is, z.e, o.vu.seance, o.vu.min]); }
   C.seg = Math.max(C.seg, is); C.sw = {os:0};
@@ -438,7 +438,7 @@ function roule(g, i, b, tf, RL, D0){
 // Le saut de prix du roulement pose d'un coup des briques a l'heure de la premiere barre du nouveau
 // contrat : neutres (`nj` la derniere lue), la detection repart apres. La derniere de cette heure se
 // poursuit sur les echanges suivants : lue, comme une barre seule a cette heure. Les briques du saut
-// avancent toutes dans son sens (`jd`, celui de la premiere) ; une barre de cette heure qui recule ou
+// avancent toutes dans son sens (`jd`, celui de l'ecart mesure, sinon de la premiere) ; une barre de cette heure qui recule ou
 // stagne est un vrai echange, lue, et la suite aussi. Jugee a la lecture de la barre close, la suivante
 // connue : meme resultat barre par barre et d'un coup. Ticks et volume n'ont pas ces briques.
 // ponytail: une vraie barre du meme instant dans le sens du saut reste prise pour une brique ; seul le
@@ -447,7 +447,7 @@ function meme(a, b){ return !!a && !!b && dateDe(a) === dateDe(b) && +a.m === +b
 function brique(g, i, b){
   if(C.js < 0 || i < C.js) return false;
   var p = g.barre(i - 1);
-  if(i === C.js) C.jd = p ? Math.sign(b.c - p.c) : 0;
+  if(i === C.js && !C.jd) C.jd = p ? Math.sign(b.c - p.c) : 0;
   if((i === C.js || i === C.nj + 1) && C.jd && p && C.jd * (b.c - p.c) > 0 && meme(b, g.barre(C.js)) && meme(g.barre(i + 1), b)){ C.nj = i; C.seg = Math.max(C.seg, i + 1); return true; }
   C.js = -1;
   return false;
@@ -466,7 +466,7 @@ function brique(g, i, b){
 function enCours(g0, g, n, nf, tf, RL, D0, Td){
   var b0 = g0.barre((g0.n | 0) - 1), bl = nf < n ? g.barre(n - 1) : b0, pl = g.barre(nf - 1);
   if(!bl || (bl._trou && nf < n) || !pl || pl._trou || !b0){ C.attK = ''; return null; }
-  var cle = [n, nf, cleBarre(bl), cleBarre(b0), !!b0._trou, C.ri].join('|');
+  var cle = [n, nf, cleBarre(bl), bl.mf, cleBarre(b0), !!b0._trou, C.ri].join('|');
   if(tf && C.attK === cle) return C.att;
   var sa = sautEntre(g, pl, bl, tf, Td);
   if(sa === null){ C.attK = ''; return undefined; }
