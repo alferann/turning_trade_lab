@@ -121,6 +121,7 @@ function trousTicks(g, date){
   var sync = true, fini = function(r){
     TROUS.J[date] = r && r.ok ? {ok:r.complet !== false || (r.trous || []).length > 0, t:r.trous || []}
       : r && r.enCours ? {ok:false, t:[], exp:maintenant() + 15000} : {ok:false, t:[]};
+    if(r && r.enCours && typeof setTimeout === 'function') setTimeout(redessiner, 15100);
     if(!sync) redessiner();
   };
   try{ LS.ticksJour({sym:g.sym, day:date, session:g.seance, attendre:false}).then(fini, function(){ fini(null); }); }
@@ -434,21 +435,23 @@ function roule(g, i, b, tf, RL, D0){
   return o.mixte;
 }
 // Le saut de prix du roulement pose d'un coup des briques a l'heure de la premiere barre du nouveau
-// contrat : toutes neutres (`nj` la derniere lue), la detection repart apres. Une barre seule a cette
-// heure reste lue. Jugee a la lecture de la barre close, la suivante connue : meme resultat barre par
-// barre et d'un coup. Ticks et volume n'ont pas ces briques, plusieurs barres y partagent une heure.
+// contrat : neutres (`nj` la derniere lue), la detection repart apres. La derniere de cette heure se
+// poursuit sur les echanges suivants : lue, comme une barre seule a cette heure. Jugee a la lecture
+// de la barre close, la suivante connue : meme resultat barre par barre et d'un coup. Ticks et volume
+// n'ont pas ces briques, plusieurs barres y partagent une heure.
 function meme(a, b){ return !!a && !!b && dateDe(a) === dateDe(b) && +a.m === +b.m; }
 function brique(g, i, b){
   if(C.js < 0 || i < C.js) return false;
-  if(i === C.js ? meme(g.barre(i + 1), b) : i === C.nj + 1 && meme(b, g.barre(C.js))){ C.nj = i; C.seg = Math.max(C.seg, i + 1); return true; }
+  if((i === C.js || i === C.nj + 1) && meme(b, g.barre(C.js)) && meme(g.barre(i + 1), b)){ C.nj = i; C.seg = Math.max(C.seg, i + 1); return true; }
   C.js = -1;
   return false;
 }
 // Barre en cours n - 1, lue seulement a sa cloture : ce que la lecture y posera, pour le dessin.
 // [premiere barre du nouveau contrat, ecart, seance, minute ET du roulement, zones arretees a la
 // derniere barre lue (trou avant la barre en cours, ou roulement sans ecart)], null si rien,
-// undefined tant que les trous de TT se lisent. Une barre mixte ne compte qu'une fois le graphe
-// arrive a la bascule (bougie qui commence apres elle) : en replay, la liste connait les roulements a venir.
+// undefined tant que les trous de TT se lisent. Roulements pas encore lus que la derniere bougie du
+// graphe a atteints (elle commence a la bascule ou apres) : en replay la liste connait ceux a venir, et
+// sur l'unite de detection les minutes du replay n'ont pas encore la minute en cours.
 // Memorise par barre en cours et derniere bougie du graphe, sur les graphes en temps seulement.
 // ponytail: sur ticks, volume et range, relu a chaque image (trous du direct et reponses de TT qui
 // expirent) ; un cache par etat de trousTicks si cela coute un jour.
@@ -459,10 +462,10 @@ function enCours(g0, g, n, tf, RL, D0, Td){
   if(tf && C.attK === cle) return C.att;
   var sa = sautEntre(g, pl, bl, tf, Td);
   if(sa === null){ C.attK = ''; return undefined; }
-  var o = C.ri < RL.length ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null, A = null;
-  if(o && o.vu && o.mixte && avant(dateDe(b0), arrondi(D0 + +b0.m), o.vu.seance, o.vu.min)) o = null;
+  var d0 = dateDe(b0), m0 = arrondi(D0 + +b0.m), e = 0, nul = false, vu = null, A = null;
+  for(var k = C.ri; k < RL.length && !avant(d0, m0, RL[k].seance, RL[k].min); k++){ vu = RL[k]; if(vu.e === null) nul = true; else e += vu.e; }
   if(sa) A = [n - 1, 0, '', 0, true];
-  else if(o && o.vu && (o.nul || o.e)) A = [o.mixte ? n : n - 1, o.e, o.vu.seance, o.vu.min, o.nul];
+  else if(vu && (nul || e)) A = [n - 1, e, vu.seance, vu.min, nul];
   C.attK = cle;
   return A;
 }
