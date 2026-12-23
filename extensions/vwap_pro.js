@@ -449,7 +449,7 @@ function redessiner(){
   try{ if(typeof setTimeout !== 'undefined' && HFQExt.redessiner) setTimeout(function(){ HFQExt.redessiner(); }, 0); }catch(_){}
 }
 
-function cache(){ return {sig:'', id0:'', der:'', n:0, fen:{}, cle:[], sessAt:new Int32Array(0), ok:new Uint8Array(0), V:new Float64Array(0), PV:new Float64Array(0), PV2:new Float64Array(0), vwap:new Float64Array(0), sd:new Float64Array(0)}; }
+function cache(){ return {sig:'', id0:'', der:'', n:0, gen:0, trous:[], fen:{}, cle:[], sessAt:new Int32Array(0), ok:new Uint8Array(0), V:new Float64Array(0), PV:new Float64Array(0), PV2:new Float64Array(0), vwap:new Float64Array(0), sd:new Float64Array(0)}; }
 
 function agrandir(C, n){
   if(C.V.length >= n) return;
@@ -470,8 +470,15 @@ function calcul(C, g, r, fin){
   var n = g.n | 0, b0 = n ? g.barre(0) : null;
   var sig = [g.sym, g.tf, g.seance, r.anc, r.deb, r.fin, r.tz, r.src].join('|');
   var id0 = cleBarre(b0), A = amorce(C, g, r, b0, sig + '|' + id0);
-  var depuis = (C.sig === sig && C.id0 === id0 && C.A === A && n >= C.n && C.n > 0 && cleBarre(g.barre(C.n - 1)) === C.der) ? C.n - 1 : 0;
-  if(!depuis) C.fen = {};
+  // Un bloc de comblement (_trou) que TT remplace sur place par les vraies barres
+  // ne change ni leur nombre ni la derniere : ses index sont gardes et relus
+  // (2026-12-21). Pas la bougie provisoire du rejeu (_enCours), qui devient
+  // reelle a chaque cloture et se relit comme derniere barre. `gen` change a
+  // chaque remise a zero et entre dans la cle des polylignes (C.vue).
+  var comble = false, t, bt;
+  for(t = 0; t < C.trous.length && !comble; t++){ bt = g.barre(C.trous[t]); comble = !bt || !bt._trou; }
+  var depuis = (!comble && C.sig === sig && C.id0 === id0 && C.A === A && n >= C.n && C.n > 0 && cleBarre(g.barre(C.n - 1)) === C.der) ? C.n - 1 : 0;
+  if(!depuis){ C.fen = {}; C.trous = []; C.gen++; }
   agrandir(C, n);
   var ouv = OUVERTURE[g.seance] != null ? OUVERTURE[g.seance] : 1080, dur = DUREE[g.seance] || DUREE.eth;
   var prev = depuis > 0 ? g.barre(depuis - 1) : null;
@@ -509,6 +516,8 @@ function calcul(C, g, r, fin){
     // mois, chaque seance entamee dans l'heure, la precedente allee jusqu'a sa
     // fin, sans jour ouvre manquant entre elles. Sinon masquee jusqu'a la suivante.
     // ponytail: seule la premiere periode du graphe se complete par le fichier minute ; plus loin, une seance entamee en retard (jour partiel d'un graphe en ticks) est masquee, et un trou au milieu d'une seance sans barre de comblement passe inapercu.
+    // ponytail: une provisoire qui cesse d'etre la derniere en restant un comblement echappe au controle.
+    if(b._trou && !b._enCours && C.trous[C.trous.length - 1] !== i) C.trous.push(i);
     var ok = !!cle && !b._trou;
     if(ok && !suite) ok = ecart(r.anc, F, date, +b.m, dur) < DEBUT_MAX || (A0 === A && A.ok);
     else if(ok) ok = C.ok[i - 1] === 1 && (C.sessAt[i - 1] === sess || (+prev.m >= finSeance(dateDe(prev), dur) - FIN_MAX && +b.m < DEBUT_MAX && !manquent(dateDe(prev), date)));
@@ -615,7 +624,7 @@ function instance(lettre, d){
       // Sonde de la projection verticale sur un prix fini : le VWAP de la derniere barre peut etre NaN (trou de donnees),
       // et g.y(NaN) figerait la cle au zoom vertical (vu le 2026-11-05).
       var bf = g.barre(fin), pr = isFinite(C.vwap[fin]) ? C.vwap[fin] : bf && isFinite(+bf.c) ? +bf.c : 0;
-      var vue = C.vue, cle = [C.sig, C.id0, C.der, C.amo ? C.amo.k : '', n, deb, fin, pas, g.x(deb), g.x(fin), g.y(pr), g.y(pr + 1), C.vwap[fin], C.sd[fin], r.theme, seule, paliers.map(function(p){ return p.k + ':' + p.mult; }).join()].join('|');
+      var vue = C.vue, cle = [C.sig, C.id0, C.der, C.gen, C.amo ? C.amo.k : '', n, deb, fin, pas, g.x(deb), g.x(fin), g.y(pr), g.y(pr + 1), C.vwap[fin], C.sd[fin], r.theme, seule, paliers.map(function(p){ return p.k + ':' + p.mult; }).join()].join('|');
       if(!vue || vue.cle !== cle){
         vue = C.vue = {cle:cle, P0:[], Hs:[], Bs:[], dernier:-1};
         for(j = 0; j < paliers.length; j++){ vue.Hs.push([]); vue.Bs.push([]); }

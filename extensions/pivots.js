@@ -20,10 +20,14 @@ var DUREE = {eth:1380, rth:390};
 // Une seance est complete si ses barres partent dans la premiere heure et
 // vont jusqu'a 4 h de la fin : une cloture anticipee de jour ferie passe.
 var MARGE = [60, 240];
+// Un jour des fichiers, en barres d'une minute, va jusqu'a 3 min de la fin :
+// sinon un fichier coupe des heures avant la cloture passait pour complet
+// (2026-12-21, relecture de vwap_precedent.js qui en est la copie).
+var MARGE_FICHIER = 3;
 // Dessin du mois au jour, pour que le journalier passe au-dessus.
 var PERIODES = [{k:'mois', p:'m'}, {k:'sem', p:'w'}, {k:'jour', p:''}];
 var FILET = ' ────────────────────';
-var SEANCES = {sig:'', gen:0, n:0, der:'', J:[], prev:null, sess:0}, CACHE = {cle:'', P:null};
+var SEANCES = {sig:'', gen:0, n:0, der:'', J:[], prev:null, sess:0, trous:[]}, CACHE = {cle:'', P:null};
 
 // Anglais : nom, description, reglages et options tels que le panneau les affiche.
 var DESC = 'PP, R1 à R3, S1 à S3 journaliers, hebdomadaires et mensuels, formule classique, Fibonacci, Camarilla, Woodie ou DeMark, une couleur par période.';
@@ -182,7 +186,8 @@ function ajoute(p, b, i, rth){
 function periode(cle, debut, deb, date){ return {cle:cle, debut:debut, date:date || debut, deb:deb, fin:deb, nb:0, H:-Infinity, L:Infinity, O:null, C:null, m0:null, m1:null, complet:true, niv:null}; }
 
 // Vrai si les barres comptees de la seance couvrent la fenetre f [debut, fin) en minutes, fin ramenee a 13:00 ET un jour ecourte.
-function complete(p, f){ return p.O !== null && p.m0 <= f[0] + MARGE[0] && p.m1 >= finSeance(p.date, f[1]) - MARGE[1]; }
+// `fin` : marge de fin, MARGE[1] par defaut (graphe), MARGE_FICHIER pour un jour des fichiers.
+function complete(p, f, fin){ return p.O !== null && p.m0 <= f[0] + MARGE[0] && p.m1 >= finSeance(p.date, f[1]) - (fin === undefined ? MARGE[1] : fin); }
 
 function cleBarre(b){ return b ? (b._date || '') + ':' + b.m : ''; }
 
@@ -307,12 +312,22 @@ function joursAvant(T, date){
   return joursDe(T, iso(d - 864e5));
 }
 
+// Seance de l'archive (minutes depuis 18:00 ET) ramenee a une seance RTH : barres
+// de 09:30 a 16:00 ET seules, minutes comptees depuis 09:30 comme sur le graphe
+// RTH (2026-12-21 : la journee ETH entiere entrait dans les pivots).
+function versRth(s){
+  var bars = [];
+  for(var i = 0; i < s.bars.length; i++){ var b = s.bars[i]; if(b.m >= RTH[0] && b.m < RTH[1]) bars.push(Object.assign({}, b, {m:b.m - RTH[0]})); }
+  return {date:s.date, bars:bars};
+}
+
 // Periode assemblee jour par jour : la seance du graphe quand elle couvre sa
 // fenetre, sinon le fichier minute, sinon l'archive par jour. {p, attente} :
 // p null si un jour manque ou est incomplet, attente tant qu'un fichier se lit.
 var FICH = {};
 function periodeFichiers(g, J, dates, rth, f, cle){
-  var k = [g.sym, g.seance, cle, rth, GEN].join('|'), c = FICH[k];
+  // SEANCES.gen : la periode prend d'abord les seances du graphe, a relire quand elles changent.
+  var k = [g.sym, g.seance, cle, rth, GEN, SEANCES.gen].join('|'), c = FICH[k];
   if(c) return c;
   var p = periode(cle, dates[0] || '', -1, dates[0] || ''), attente = false, ok = dates.length > 0;
   for(var i = 0; i < dates.length && ok; i++){
@@ -322,11 +337,11 @@ function periodeFichiers(g, J, dates, rth, f, cle){
     if(!s){
       var M = minutes(g), src = M && M.pret ? M.S[d] : null;
       if(M && !M.pret) attente = true;
-      else if(!src){ var H = jourHist(g.sym, d); if(!H.pret) attente = true; else src = H.s; }
+      else if(!src){ var H = jourHist(g.sym, d); if(!H.pret) attente = true; else src = g.seance === 'rth' && H.s ? H.rth || (H.rth = versRth(H.s)) : H.s; }
       if(src && src.bars){
         s = periode(d, d, 0, d);
         for(q = 0; q < src.bars.length; q++) ajoute(s, src.bars[q], q, rth);
-        if(!(s.O !== null && complete(s, f))) s = null;
+        if(!complete(s, f, MARGE_FICHIER)) s = null;
       }
     }
     if(!s){ ok = false; break; }
@@ -347,7 +362,13 @@ function periodeFichiers(g, J, dates, rth, f, cle){
 function seances(S, g, rth){
   var n = g.n | 0, b0 = n ? g.barre(0) : null, b;
   var sig = [g.sym, g.tf, g.seance, rth, cleBarre(b0)].join('|');
-  if(sig !== S.sig || n < S.n || (S.n && cleBarre(g.barre(S.n - 1)) !== S.der)){ S.sig = sig; S.gen++; S.n = 0; S.der = ''; S.J = []; S.prev = null; S.sess = 0; }
+  // Un bloc de comblement (_trou) que TT remplace sur place par les vraies barres
+  // ne change ni leur nombre ni la derniere : ses index sont gardes et relus
+  // (2026-12-21). Pas la bougie provisoire du rejeu (_enCours), qui devient
+  // reelle a chaque cloture et se relit comme derniere barre.
+  var comble = false;
+  for(var t = 0; t < S.trous.length && !comble; t++){ b = g.barre(S.trous[t]); comble = !b || !b._trou; }
+  if(comble || sig !== S.sig || n < S.n || (S.n && cleBarre(g.barre(S.n - 1)) !== S.der)){ S.sig = sig; S.gen++; S.n = 0; S.der = ''; S.J = []; S.prev = null; S.sess = 0; S.trous = []; }
   var J = S.J, prev = S.prev, sess = S.sess;
   if(S.n > 0 && J.length && (b = g.barre(S.n - 1))){ ajoute(J[J.length - 1], b, S.n - 1, rth); prev = b; }
   for(var i = S.n; i < n; i++){
@@ -361,6 +382,8 @@ function seances(S, g, rth){
       J.push(periode('j' + sess, b._date ? date : '', i, date));
     }
     ajoute(J[J.length - 1], b, i, rth);
+    // ponytail: une provisoire qui cesse d'etre la derniere en restant un comblement echappe au controle.
+    if(b._trou && !b._enCours) S.trous.push(i);
     prev = b;
   }
   S.n = n; S.prev = prev; S.sess = sess; S.der = cleBarre(prev);
@@ -386,6 +409,10 @@ function regroupe(J, cleDe){
   return out;
 }
 
+// Vrai si la semaine ou le mois a est celui qui precede immediatement p : une
+// semaine ou un mois absent du graphe ne passe pas ses pivots au suivant (2026-12-21).
+function suit(T, cleDe, a, p){ var av = joursAvant(T, p.debut); return av.length > 0 && cleDe(av[0]) === a.cle; }
+
 // Periodes de chaque type et niveaux tires de la precedente. Les pivots de
 // la periode en cours ne dependent pas de ses propres barres : ils ne se
 // recalculent qu'a chaque nouvelle barre ou changement de formule.
@@ -395,13 +422,14 @@ function calcul(g, r){
   if(cle === CACHE.cle) return CACHE.P;
   var f = rth ? RTH : [0, DUREE[g.seance] || DUREE.eth];
   for(var j = 0; j < J.length; j++) J[j].complet = complete(J[j], f);
-  var P = {jour:J, sem:regroupe(J, semaine), mois:regroupe(J, function(d){ return d.slice(0, 7); })};
+  var CLE = {sem:semaine, mois:function(d){ return d.slice(0, 7); }};
+  var P = {jour:J, sem:regroupe(J, CLE.sem), mois:regroupe(J, CLE.mois)};
   // Une periode precedente incomplete ne donne pas de pivots : seance qui ne
   // couvre pas sa fenetre ou qui n'est pas le jour ouvre d'avant, semaine ou
   // mois qui contient une seance incomplete ou qui n'a pas tous ses jours ouvres.
   for(var T in P) for(var k = 0; k < P[T].length; k++){
     var a = P[T][k - 1];
-    P[T][k].niv = !a || a.O === null || !a.complet || (T === 'jour' ? ouvresEntre(a.date, P[T][k].date) : a.nb < ouvres(T, a.debut)) ? null : niveaux(r.formule, a.H, a.L, a.C, a.O);
+    P[T][k].niv = !a || a.O === null || !a.complet || (T === 'jour' ? ouvresEntre(a.date, P[T][k].date) : a.nb < ouvres(T, a.debut) || !suit(T, CLE[T], a, P[T][k])) ? null : niveaux(r.formule, a.H, a.L, a.C, a.O);
   }
   // Par les fichiers : la premiere periode du graphe recoit les pivots de celle
   // d'avant, et la deuxieme ceux de la premiere quand le graphe l'a prise en
@@ -415,7 +443,7 @@ function calcul(g, r){
     }
     if(L.length > 1 && !L[1].niv){
       R = periodeFichiers(g, J, T === 'jour' ? [d0] : joursDe(T, d0), rth, f, T + '|premiere|' + d0);
-      if(R.p && (T !== 'jour' || !ouvresEntre(d0, L[1].date))) L[1].niv = niveaux(r.formule, R.p.H, R.p.L, R.p.C, R.p.O);
+      if(R.p && (T === 'jour' ? !ouvresEntre(d0, L[1].date) : suit(T, CLE[T], L[0], L[1]))) L[1].niv = niveaux(r.formule, R.p.H, R.p.L, R.p.C, R.p.O);
     }
   }
   CACHE.cle = cle; CACHE.P = P;

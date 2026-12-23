@@ -12,6 +12,11 @@ const HFQSessions = (() => { const c = {}; vm.runInContext(fs.readFileSync(path.
 const DB = path.join(process.env.TT_DATA || path.join(process.env.HOME, '.local/share/TurningTrade'), '_footprint_db_rec_ES.json');
 
 const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
+// The archive grows live and may end with sessions joined late (recording started mid-session), which the study
+// rightly masks: the history is cut after the last session that, like the one before it, opens within the hour.
+const kFin = db.sessions.findLastIndex((s, k) => k > 0 && s.bars[0].m < 60 && db.sessions[k - 1].bars[0].m < 60);
+assert.ok(kFin > 0, 'deux séances entamées dans l\'heure à la suite dans l\'archive');
+db.sessions = db.sessions.slice(0, kFin + 1);
 const bars = [];
 for (const s of db.sessions) for (const b of s.bars) bars.push(Object.assign({ _date: s.date, v: b.lv.reduce((a, l) => a + l[1] + l[2], 0) }, b));
 const N = bars.length, tick = db.tick;
@@ -460,6 +465,24 @@ const fin = (C, B, f) => C.vwap[B.findLastIndex(f)];
   FICHIERS['_footprint_eth_AM.json'] = { sessions: R.slice(1) };
   assert.ok(Number.isNaN((await lire(defs[5], ticks(BT, 'AI'), avec({ anc: 'mois' })))[BT.length - 1]), 'jour d\'archive incomplet : mois masqué');
   assert.ok(Number.isNaN((await lire(defs[1], ticks(BT, 'AM'), avec({ anc: 'mois' })))[BT.length - 1]), 'jour d\'archive absent : mois masqué');
+}
+
+// 10e. TT fills a missing day in place: its filler bars (_trou) become the real bars, same count, same last bar. The
+// sums and the drawn curves are computed again, equal to a fresh instance; the replay's provisional candle (_trou and
+// _enCours) turning real at the end does not start everything over.
+{
+  const jF = db.sessions[db.sessions.length >> 1].date, i0 = bars.findIndex(b => b._date === jF);
+  const trou = bars.map(b => b._date === jF ? Object.assign({}, b, { _trou: true, lv: [] }) : b);
+  const traits = (X, G, r) => { X.calcul(G, r); rec.length = 0; X.dessine(G, r); return JSON.stringify(rec.filter(x => x.k === 'trait')); };
+  for (const anc of ['jour', 'sem']) {
+    const r = avec({ anc }), vu = (X, B) => Array.from(X.calcul(g(B, 'eth', i0), r).vwap.subarray(0, N)).map(v => Number.isNaN(v) ? null : v);
+    vu(A, trou); traits(A, g(trou, 'eth', i0), r);
+    assert.deepEqual(vu(A, bars), vu(defs[1], bars), anc + ' : comblement remplacé sur place, sommes = calcul neuf');
+    assert.equal(traits(A, g(bars, 'eth', i0), r), traits(defs[1], g(bars, 'eth', i0), r), anc + ' : comblement remplacé sur place, courbes redessinées');
+  }
+  const der = Object.assign({}, bars[N - 1], { m: bars[N - 1].m + 1 }), C = A.calcul(g(bars.concat([Object.assign({}, der, { _trou: true, _enCours: true, lv: [] })])), defaut), n0 = C.gen;
+  A.calcul(g(bars.concat([der])), defaut);
+  assert.equal(C.gen, n0, 'bougie provisoire du rejeu devenue réelle : pas de remise à zéro');
 }
 
 // 11. Budget: the cold compute spans several frames, never three in a row over 8 ms (TT's suspension rule, so a
