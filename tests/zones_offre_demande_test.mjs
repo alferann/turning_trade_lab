@@ -732,3 +732,34 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
     assert.deepEqual(vus, trous.length ? [] : j3.map(z => z.hi + E1).sort(), trous.length ? 'trou au début : zones arrêtées' : 'pas de trou : zones décalées');
   }
 }
+
+// 18. Fourth reading (2026-12-23), the memory of the bar in progress. Replay stepping back before the
+// first tick of the roll minute (TT's provisional candle, `_trou` and `_enCours`), then forward again:
+// labels shifted again. Tick chart: TT answers « still being read » for the live session (retried after
+// 15 s), then whole: zones shifted once the answer comes, as in a fresh compute.
+{
+  const E1 = 65.25, over = (Q, x) => Q.filter(q => q[0] <= x && q[0] + q[2] > x).map(q => -q[1]);
+  const dessin = (T, G, r = avec({ axe: true })) => { const Q = [], E = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { Q.push([x, y, w, h]); }, fill() {} };
+    tout(T, G, r); T.dessine(Object.assign(G, { ctx, y: v => -v, etiquette: p => E.push(p) }), r); return { Q, E: E.sort() }; };
+  const Z0 = zones(bars), fin = z => z.f < 0 ? N - 2 : z.f, s1 = R[0].bars.length, s2 = s1 + R[1].bars.length;
+  const s0 = [s1, s2, s2 + R[2].bars.length].find(s => Z0.some(z => z.k < s - 1 && fin(z) > s + 4));
+  const B = decale(bars, [{ i: s0, e: E1 }]).slice(0, s0 + 1), T = ROULE([entree(B, s0, E1)]);
+  const jeu = Array.from(T.calcul(g(B), defaut).Z).filter(z => z.f < 0), decal = jeu.map(z => (z.dem ? z.hi : z.lo) + E1).sort();
+  assert.ok(jeu.length, 'des zones en jeu au roulement (18)');
+  assert.deepEqual(dessin(T, g(B)).E, decal, 'replay : étiquettes décalées sur la barre du roulement');
+  const prov = [...B.slice(0, s0), Object.assign({}, B[s0], { _trou: true, _enCours: true, h: B[s0].o, l: B[s0].o, c: B[s0].o })];
+  assert.deepEqual(dessin(T, g(prov)).E, jeu.map(z => z.dem ? z.hi : z.lo).sort(), 'replay : bougie provisoire, roulement pas encore lu');
+  assert.deepEqual(dessin(T, g(B)).E, decal, 'replay : retour sur la barre du roulement, étiquettes décalées');
+  // Tick chart, live first bar of a session: « still being read », then whole after the 15 s retry.
+  const d3 = JOURS[2], i3 = bars.findIndex(b => b._date === d3), B3 = decale(bars, [{ i: i3, e: E1 }]).slice(0, i3 + 1);
+  let t = 1e6, appels = 0;
+  const T3 = ROULE([Object.assign(entree(B3, i3, E1), { min_et: -360 })], { performance: { now: () => t },
+    HFQLiveSeed: { ticksJour: ({ day }) => ({ then(f) { f(day !== d3 ? { ok: true, trous: [] } : ++appels === 1 ? { ok: false, enCours: true } : { ok: true, trous: [] }); } }) } });
+  const G3 = () => g(B3, { tf: '500t' }), j3 = Array.from(T3.calcul(G3(), defaut).Z).filter(z => z.f < 0);
+  assert.ok(j3.length, 'des zones en jeu à l\'ouverture (18)');
+  dessin(T3, G3());
+  t += 16000;
+  const D3 = dessin(T3, G3());
+  assert.ok(appels >= 2, 'trous de la séance relus après 15 s');
+  assert.deepEqual(over(D3.Q, i3).filter(v => j3.some(z => z.hi === v || z.hi + E1 === v)).sort(), j3.map(z => z.hi + E1).sort(), 'réponse complète : zones décalées');
+}

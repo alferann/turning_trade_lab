@@ -448,14 +448,16 @@ function brique(g, i, b){
 // derniere barre lue (trou avant la barre en cours, ou roulement sans ecart)], null si rien,
 // undefined tant que les trous de TT se lisent. Une barre mixte ne compte qu'une fois le graphe
 // arrive a la bascule (bougie qui commence apres elle) : en replay, la liste connait les roulements a venir.
-// Memorise par barre en cours et derniere bougie du graphe.
+// Memorise par barre en cours et derniere bougie du graphe, sur les graphes en temps seulement.
+// ponytail: sur ticks, volume et range, relu a chaque image (trous du direct et reponses de TT qui
+// expirent) ; un cache par etat de trousTicks si cela coute un jour.
 function enCours(g0, g, n, tf, RL, D0, Td){
   var bl = g.barre(n - 1), pl = g.barre(n - 2), b0 = g0.barre((g0.n | 0) - 1);
-  if(!bl || bl._trou || !pl || pl._trou || !b0) return null;
+  if(!bl || bl._trou || !pl || pl._trou || !b0){ C.attK = ''; return null; }
   var cle = [n, cleBarre(bl), cleBarre(b0), C.ri].join('|');
-  if(C.attK === cle) return C.att;
+  if(tf && C.attK === cle) return C.att;
   var sa = sautEntre(g, pl, bl, tf, Td);
-  if(sa === null) return undefined;
+  if(sa === null){ C.attK = ''; return undefined; }
   var o = C.ri < RL.length ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null, A = null;
   if(o && o.vu && o.mixte && avant(dateDe(b0), arrondi(D0 + +b0.m), o.vu.seance, o.vu.min)) o = null;
   if(sa) A = [n - 1, 0, '', 0, true];
