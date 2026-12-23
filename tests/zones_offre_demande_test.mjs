@@ -744,7 +744,7 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   const Z0 = zones(bars), fin = z => z.f < 0 ? N - 2 : z.f, s1 = R[0].bars.length, s2 = s1 + R[1].bars.length;
   const s0 = [s1, s2, s2 + R[2].bars.length].find(s => Z0.some(z => z.k < s - 1 && fin(z) > s + 4));
   const B = decale(bars, [{ i: s0, e: E1 }]).slice(0, s0 + 1), T = ROULE([entree(B, s0, E1)]);
-  const jeu = Array.from(T.calcul(g(B), defaut).Z).filter(z => z.f < 0), decal = jeu.map(z => (z.dem ? z.hi : z.lo) + E1).sort();
+  const jeu = Array.from(tout(T, g(B)).Z).filter(z => z.f < 0), decal = jeu.map(z => (z.dem ? z.hi : z.lo) + E1).sort();
   assert.ok(jeu.length, 'des zones en jeu au roulement (18)');
   assert.deepEqual(dessin(T, g(B)).E, decal, 'replay : étiquettes décalées sur la barre du roulement');
   const prov = [...B.slice(0, s0), Object.assign({}, B[s0], { _trou: true, _enCours: true, h: B[s0].o, l: B[s0].o, c: B[s0].o })];
@@ -755,7 +755,7 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   let t = 1e6, appels = 0;
   const T3 = ROULE([Object.assign(entree(B3, i3, E1), { min_et: -360 })], { performance: { now: () => t },
     HFQLiveSeed: { ticksJour: ({ day }) => ({ then(f) { f(day !== d3 ? { ok: true, trous: [] } : ++appels === 1 ? { ok: false, enCours: true } : { ok: true, trous: [] }); } }) } });
-  const G3 = () => g(B3, { tf: '500t' }), j3 = Array.from(T3.calcul(G3(), defaut).Z).filter(z => z.f < 0);
+  const G3 = () => g(B3, { tf: '500t' }), j3 = Array.from(tout(T3, G3()).Z).filter(z => z.f < 0);
   assert.ok(j3.length, 'des zones en jeu à l\'ouverture (18)');
   dessin(T3, G3());
   t += 16000;
