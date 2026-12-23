@@ -7,11 +7,15 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const RACINE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SRC = fs.readFileSync(path.join(RACINE, 'extensions/single_prints_niveaux.js'), 'utf8');
 const PAYLOAD = process.env.TT_PAYLOAD || '/usr/lib/TurningTrade Terminal/payload';
-const DB = path.join(process.env.TT_DATA || path.join(process.env.HOME, '.local/share/TurningTrade'), '_footprint_db_rec_ES.json');
+const DATA = process.env.TT_DATA || path.join(process.env.HOME, '.local/share/TurningTrade');
+const DB = path.join(DATA, '_footprint_db_rec_ES.json');
+// Contract of an archive day (`sym` of _hist/profile_ES_<date>.json.gz), null when the file is missing.
+const contrat = d => { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(DATA, '_hist', 'profile_ES_' + d + '.json.gz')))).sym || null; } catch { return null; } };
 const FUTUR = 'Fri, 01 Jan 2100 00:00:00 GMT';
 
 // A fresh copy of the study: fake hub files (`env.fichiers`, `env.lm` their Last-Modified),
@@ -309,6 +313,7 @@ const print = m => m === 1000 ? [104, 110] : null;
   // Brute force: sessions whose last bar before 16:00 ET starts after 15:00, levels rebuilt from the rows.
   const tick = g.tick, jours = Object.fromEntries(MP.days.map(J => [J.date, J]));
   let niveaux = 0, pris = 0, masques = 0, zones = 0;
+  const autres = [];
   const Z = copie(S.Z);
   // Holes of the archive, which grows live: a session cut short or started late, eleven minutes without a bar,
   // a business day without a session (no calendar loaded here: every weekday is one; 2026-11-23 is missing).
@@ -322,6 +327,10 @@ const print = m => m === 1000 ? [104, 110] : null;
     const fin = B.findIndex(b => b._date > s.date || (b._date === s.date && b.m >= 1320));
     const vues = Z.filter(z => z.date === s.date);
     if (!J || !der || der.m < 1260 || fin < 0) { assert.equal(vues.length, 0, 'séance non tracée ' + s.date); return; }
+    // A day refilled on another contract than the live recording (2026-12-16, recorded on ESZ6, archived
+    // on ESH7): the profile's prices are not the bars' prices, nothing to compare.
+    const cs = contrat(s.date);
+    if (s.sym && cs && s.sym !== cs) { autres.push(s.date); return; }
     const ref = E0.outils.suites(J, tick);
     assert.equal(vues.length, ref.length, 'zones du ' + s.date);
     ref.forEach((z, q) => {
@@ -343,7 +352,7 @@ const print = m => m === 1000 ? [104, 110] : null;
     });
   });
   assert.ok(zones > 0, 'des zones sur l\'archive');
-  console.log('OK ES réel |', zones, 'zones,', niveaux, 'niveaux dont', pris, 'pris et', masques, 'masqués par un trou, sur', db.sessions.length, 'séances,', trous.length, 'trous');
+  console.log('OK ES réel |', zones, 'zones,', niveaux, 'niveaux dont', pris, 'pris et', masques, 'masqués par un trou, sur', db.sessions.length, 'séances,', trous.length, 'trous', autres.length ? '| autre contrat : ' + autres.join(' ') : '');
 
   // Footprint: same result with `_sd`, and only what the frame shows is drawn.
   const FP = B.map(b => { const c = Object.assign({}, b, { _sd: b._date }); delete c._date; return c; });
