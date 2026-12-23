@@ -309,7 +309,7 @@ function avant(d1, m1, d2, m2){ return d1 < d2 || (d1 === d2 && m1 < m2); }
 // image, reprise tant que la derniere barre lue reste a son index.
 // Un etat par unite (ETATS), `C` celui en cours de lecture. `sw` : swings des blocs d'ordres.
 var C = null, ETATS = {};
-function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, js:-1, nj:-1, att:null, sw:{os:0}, pret:false, attente:false}; }
+function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, js:-1, nj:-1, att:null, attK:'', sw:{os:0}, pret:false, attente:false}; }
 function fermer(i){
   for(var j = 0; j < C.act.length; j++){ C.act[j].f = i; C.act[j].u = true; }
   C.act = [];
@@ -443,6 +443,26 @@ function brique(g, i, b){
   C.js = -1;
   return false;
 }
+// Barre en cours n - 1, lue seulement a sa cloture : ce que la lecture y posera, pour le dessin.
+// [premiere barre du nouveau contrat, ecart, seance, minute ET du roulement, zones arretees a la
+// derniere barre lue (trou avant la barre en cours, ou roulement sans ecart)], null si rien,
+// undefined tant que les trous de TT se lisent. Une barre mixte ne compte qu'une fois le graphe
+// arrive a la bascule (bougie qui commence apres elle) : en replay, la liste connait les roulements a venir.
+// Memorise par barre en cours et derniere bougie du graphe.
+function enCours(g0, g, n, tf, RL, D0, Td){
+  var bl = g.barre(n - 1), pl = g.barre(n - 2), b0 = g0.barre((g0.n | 0) - 1);
+  if(!bl || bl._trou || !pl || pl._trou || !b0) return null;
+  var cle = [n, cleBarre(bl), cleBarre(b0), C.ri].join('|');
+  if(C.attK === cle) return C.att;
+  var sa = sautEntre(g, pl, bl, tf, Td);
+  if(sa === null) return undefined;
+  var o = C.ri < RL.length ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null, A = null;
+  if(o && o.vu && o.mixte && avant(dateDe(b0), arrondi(D0 + +b0.m), o.vu.seance, o.vu.min)) o = null;
+  if(sa) A = [n - 1, 0, '', 0, true];
+  else if(o && o.vu && (o.nul || o.e)) A = [o.mixte ? n : n - 1, o.e, o.vu.seance, o.vu.min, o.nul];
+  C.attK = cle;
+  return A;
+}
 function lire(g0, g, r, t0){
   var n = g.n | 0, tf = dureeTf(g.tf), ob = r.methode === 'lux', SW = Math.max(1, Math.round(+r.swing) || 10);
   var A = Math.max(1, Math.round(+r.atr) || 14), K = +r.depart || 1.5, Q = (+r.corps || 60) / 100, M = Math.max(1, Math.round(+r.baseMax) || 5);
@@ -466,15 +486,8 @@ function lire(g0, g, r, t0){
     C.k = i + 1; C.der = cleBarre(b);
   }
   C.pret = C.k >= n - 1;
-  // Roulement dans la barre en cours : palier provisoire [premiere barre du nouveau contrat, ecart,
-  // seance, minute ET, zones arretees (sans ecart, ou trou avant la barre)], pose au dessin sur les
-  // zones en jeu comme la lecture le posera a sa cloture.
-  var bl = C.pret && n > 1 && C.ri < RL.length ? g.barre(n - 1) : null, o = bl && !bl._trou ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null;
-  C.att = null;
-  if(o && o.vu && (o.nul || o.e)){
-    var pl = g.barre(n - 2), st = o.nul || !pl || !!pl._trou || sautEntre(g, pl, bl, tf, Td) === true;
-    C.att = [o.mixte ? n : n - 1, o.e, o.vu.seance, o.vu.min, st];
-  }
+  C.att = C.pret && n > 1 ? enCours(g0, g, n, tf, RL, D0, Td) : (C.attK = '', null);
+  if(C.att === undefined){ C.att = null; C.pret = false; C.attente = true; }
   C.V = g === g0 ? null : g;
   if(!C.pret && !C.attente) redessiner();
 }

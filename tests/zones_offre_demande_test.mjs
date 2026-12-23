@@ -676,3 +676,59 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   assert.deepEqual(over(Qj, i0).filter(v => jj.some(z => z.hi === v || z.hi + E1 === v)), [], 'jour manquant puis roulement : zones arrêtées');
   assert.deepEqual(etiq, [], 'jour manquant puis roulement : aucune étiquette');
 }
+
+// 17. Third reading of the roll (2026-12-23): the bar in progress, read only once closed, is drawn as
+// the read will leave it. In replay the roll list already holds rolls to come: a mixed live bar on the
+// detection timeframe changes nothing before the chart reaches the roll. A gap before the bar in
+// progress stops the zones in play, roll or not (a measured spread of zero, a roll already passed on a
+// mixed bar); while TT's holes are read for it, nothing is drawn.
+{
+  const E1 = 65.25, over = (Q, x) => Q.filter(q => q[0] <= x && q[0] + q[2] > x).map(q => -q[1]);
+  const dessin = (T, G, r = defaut) => { const Q = [], E = [], L = [], ctx = { save() {}, restore() {}, beginPath() {}, rect(x, y, w, h) { Q.push([x, y, w, h]); }, fill() {} };
+    tout(T, G, r); T.dessine(Object.assign(G, { ctx, y: v => -v, etiquette: p => E.push(p), texte: (x, y, s) => L.push(s) }), r); return { Q, E, L }; };
+  const enJeu = (T, G) => Array.from(T.calcul(G, defaut).Z).filter(z => z.f < 0);
+  const SESSu = R.map((s, k) => ({ date: JOURS[k], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const k = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== k) out.push({ _date: s.date, m: k, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const B45 = agr(SESSu, 45), Z45 = net(tout(frais(), g(B45, { tf: 45 })).Z);
+  let d2, M, i45;
+  for (const d of JOURS.slice(1)) for (let m = 120; m < 1320 && !d2; m += 120) {
+    const i = m % 45 ? B45.findIndex(b => b._date === d && b.m + 45 > m) : -1;
+    if (i > 0 && Z45.some(z => z.k < i - 1 && (z.f < 0 || z.f > i + 2))) { d2 = d; M = m; i45 = i; }
+  }
+  assert.ok(d2, 'une zone de 45 min en jeu à un début de bougie 2H dans une barre de 45 min (17)');
+  const roll = e => [{ jour: d2, seance: d2, min_et: -360 + M, de: 'ESZ6', vers: 'ESH7', ecart: e, minutes: 1199 }];
+  // Replay 20 minutes before the roll: labels at birth prices, with or without a spread.
+  const tot = SESSu.filter(s => s.date <= d2).map(s => s.date < d2 ? s : { date: s.date, bars: s.bars.filter(b => b.m < M - 20) }), H2 = agr(tot, 120);
+  for (const e of [E1, null]) {
+    const T = ROULE(roll(e), { RAW_SESS: tot }), D = dessin(T, g(H2, { tf: 120 }), avec({ axe: true })), jeu = enJeu(T, g(H2, { tf: 120 }));
+    assert.ok(jeu.length, 'des zones en jeu avant la bascule');
+    assert.deepEqual(D.E.slice().sort(), jeu.map(z => z.dem ? z.hi : z.lo).sort(), 'replay : roulement à venir sans effet, écart ' + e);
+  }
+  // 45-minute chart, roll inside bar i45, bar i45 + 1 missing, bar i45 + 2 in progress: zones stop.
+  const B = decale(B45, [{ i: i45 + 1, e: E1 }]), Bt = [...B.slice(0, i45 + 1), B[i45 + 2]], Tt = ROULE(roll(E1));
+  const Dt = dessin(Tt, g(Bt, { tf: 45 }), avec({ axe: true })), jt = enJeu(Tt, g(Bt, { tf: 45 }));
+  assert.ok(jt.length, 'des zones en jeu avant le trou');
+  assert.deepEqual(over(Dt.Q, i45 + 1).filter(v => jt.some(z => z.hi === v || z.hi + E1 === v)), [], 'roulement passé puis trou : zones arrêtées');
+  assert.deepEqual(Dt.E, [], 'roulement passé puis trou : aucune étiquette');
+  // Missing business day, then a roll with a measured spread of zero at the open of the live bar.
+  const sansJ = bars.filter(b => b._date !== JOURS[1]), i0 = sansJ.findIndex(b => b._date === JOURS[2]), Bj = sansJ.slice(0, i0 + 1);
+  const Tj = ROULE([entree(Bj, i0, 0)]), Dj = dessin(Tj, g(Bj), avec({ axe: true })), jj = enJeu(Tj, g(Bj));
+  assert.ok(jj.length, 'des zones en jeu avant le jour manquant (17)');
+  assert.deepEqual(over(Dj.Q, i0).filter(v => jj.some(z => z.hi === v)), [], 'écart nul après un jour manquant : zones arrêtées');
+  // Tick chart, live first bar of a session, TT's holes for it still read: nothing drawn, then a hole
+  // [0, 6] before it stops the zones, or none and they are drawn shifted.
+  const d3 = JOURS[2], i3 = bars.findIndex(b => b._date === d3), B3 = decale(bars, [{ i: i3, e: E1 }]).slice(0, i3 + 1);
+  B3[i3] = Object.assign({}, B3[i3], { m: 7 });
+  for (const trous of [[[0, 6]], []]) {
+    let rep = null;
+    const T = ROULE([Object.assign(entree(B3, i3, E1), { min_et: -360 })], { HFQLiveSeed: { ticksJour: ({ day }) => ({ then(f) { if (day === d3) rep = () => f({ ok: true, trous }); else f({ ok: true, trous: [] }); } }) } });
+    const G = () => g(B3, { tf: '500t' }), D = dessin(T, G(), avec({ axe: true }));
+    assert.ok(D.L.includes('masqué : lecture des trous en cours') && !D.Q.length && !D.E.length, 'trous de la barre en cours en lecture : rien dessiné');
+    rep();
+    const D2 = dessin(T, G(), avec({ axe: true })), j3 = enJeu(T, G());
+    assert.ok(j3.length, 'des zones en jeu à l\'ouverture');
+    const vus = over(D2.Q, i3).filter(v => j3.some(z => z.hi === v || z.hi + E1 === v)).sort();
+    assert.deepEqual(vus, trous.length ? [] : j3.map(z => z.hi + E1).sort(), trous.length ? 'trou au début : zones arrêtées' : 'pas de trou : zones décalées');
+  }
+}
