@@ -309,7 +309,7 @@ function avant(d1, m1, d2, m2){ return d1 < d2 || (d1 === d2 && m1 < m2); }
 // image, reprise tant que la derniere barre lue reste a son index.
 // Un etat par unite (ETATS), `C` celui en cours de lecture. `sw` : swings des blocs d'ordres.
 var C = null, ETATS = {};
-function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, nj:-1, att:null, sw:{os:0}, pret:false, attente:false}; }
+function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, js:-1, nj:-1, att:null, sw:{os:0}, pret:false, attente:false}; }
 function fermer(i){
   for(var j = 0; j < C.act.length; j++){ C.act[j].f = i; C.act[j].u = true; }
   C.act = [];
@@ -420,19 +420,28 @@ function bascule(g, i, b, tf, RL, D0, ri){
   }
   return o;
 }
-// Renko et range : le saut de prix pose d'un coup des briques a l'heure de la premiere du nouveau
-// contrat, toutes neutres (`nj` la derniere) ; une seule brique a cette heure reste lue.
+// Barres de prix (renko, range, reversal) : `js` premiere barre du nouveau contrat, voir brique().
 function roule(g, i, b, tf, RL, D0){
   var o = bascule(g, i, b, tf, RL, D0, C.ri);
   if(!o.vu) return false;
   C.ri = o.ri;
-  var is = o.mixte ? i + 1 : i, c = g.barre(is), j = is + 1, q;
-  if(c) while((q = g.barre(j)) && dateDe(q) === dateDe(c) && +q.m === +c.m) j++;
-  if(j - 1 > is) C.nj = j - 1;
+  var is = o.mixte ? i + 1 : i;
+  if(C.px) C.js = is;
   if(o.nul) fermer(i - 1);
-  else if(o.e) for(j = 0; j < C.act.length; j++){ var z = C.act[j]; z.e += o.e; (z.R || (z.R = [])).push([is, z.e, o.vu.seance, o.vu.min]); }
-  C.seg = Math.max(C.seg, is, C.nj + 1); C.sw = {os:0};
+  else if(o.e) for(var j = 0; j < C.act.length; j++){ var z = C.act[j]; z.e += o.e; (z.R || (z.R = [])).push([is, z.e, o.vu.seance, o.vu.min]); }
+  C.seg = Math.max(C.seg, is); C.sw = {os:0};
   return o.mixte;
+}
+// Le saut de prix du roulement pose d'un coup des briques a l'heure de la premiere barre du nouveau
+// contrat : toutes neutres (`nj` la derniere lue), la detection repart apres. Une barre seule a cette
+// heure reste lue. Jugee a la lecture de la barre close, la suivante connue : meme resultat barre par
+// barre et d'un coup. Ticks et volume n'ont pas ces briques, plusieurs barres y partagent une heure.
+function meme(a, b){ return !!a && !!b && dateDe(a) === dateDe(b) && +a.m === +b.m; }
+function brique(g, i, b){
+  if(C.js < 0 || i < C.js) return false;
+  if(i === C.js ? meme(g.barre(i + 1), b) : i === C.nj + 1 && meme(b, g.barre(C.js))){ C.nj = i; C.seg = Math.max(C.seg, i + 1); return true; }
+  C.js = -1;
+  return false;
 }
 function lire(g0, g, r, t0){
   var n = g.n | 0, tf = dureeTf(g.tf), ob = r.methode === 'lux', SW = Math.max(1, Math.round(+r.swing) || 10);
@@ -441,6 +450,7 @@ function lire(g0, g, r, t0){
   var sig = [g.sym, g.tf, g.seance, ROUL.sig].concat(ob ? ['ob', SW] : [A, K, Q, M, J, N]).join('|');
   if(!C || C.sig !== sig || n - 1 < C.k || (C.k > 0 && cleBarre(g.barre(C.k - 1)) !== C.der)) neuf(sig);
   var Td = {}, s0 = C.k, i, RL = ROUL.L, D0 = debutSeance(g0);
+  C.px = /^\d+(rng|rev|rk)$/.test(String(g.tf));
   C.attente = false;
   for(i = C.k; i < n - 1; i++){
     if(i > s0 && !(i & 31) && maintenant() - t0 > BUDGET_MS) break;
@@ -449,16 +459,22 @@ function lire(g0, g, r, t0){
     var saut = !trou && p && !p._trou ? sautEntre(g, p, b, tf, Td) : false;
     if(saut === null){ C.attente = true; break; }
     if(trou || saut){ fermer(i - 1); C.seg = trou ? i + 1 : i; C.sw = {os:0}; }
-    var neutre = (b && C.ri < RL.length ? roule(g, i, b, tf, RL, D0) : false) || i <= C.nj;
+    var neutre = b && C.ri < RL.length ? roule(g, i, b, tf, RL, D0) : false;
+    if(b && brique(g, i, b)) neutre = true;
     C.P[i + 1] = C.P[i] + (trou ? 0 : b.h - b.l);
     if(!trou && !neutre){ vie(b, i, N); if(ob) swings(g, i, SW); else detecte(g, i, A, K, Q, M, J); }
     C.k = i + 1; C.der = cleBarre(b);
   }
   C.pret = C.k >= n - 1;
-  // Barre en cours, premiere du nouveau contrat : palier provisoire [barre, ecart, seance, minute ET,
-  // sans ecart], pose au dessin sur les zones en jeu ; il devient reel a sa cloture.
-  var bl = C.pret && n > 0 && C.ri < RL.length ? g.barre(n - 1) : null, o = bl && !bl._trou ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null;
-  C.att = o && o.vu && !o.mixte && (o.nul || o.e) ? [n - 1, o.e, o.vu.seance, o.vu.min, o.nul] : null;
+  // Roulement dans la barre en cours : palier provisoire [premiere barre du nouveau contrat, ecart,
+  // seance, minute ET, zones arretees (sans ecart, ou trou avant la barre)], pose au dessin sur les
+  // zones en jeu comme la lecture le posera a sa cloture.
+  var bl = C.pret && n > 1 && C.ri < RL.length ? g.barre(n - 1) : null, o = bl && !bl._trou ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null;
+  C.att = null;
+  if(o && o.vu && (o.nul || o.e)){
+    var pl = g.barre(n - 2), st = o.nul || !pl || !!pl._trou || sautEntre(g, pl, bl, tf, Td) === true;
+    C.att = [o.mixte ? n : n - 1, o.e, o.vu.seance, o.vu.min, st];
+  }
   C.V = g === g0 ? null : g;
   if(!C.pret && !C.attente) redessiner();
 }
@@ -523,7 +539,7 @@ HFQExt.etude({
       var gl = function(i){ var x = g.x(i); return x - (g.x(i + 1) - x) / 2; }, A = S.att;
       for(j = 0; j < S.Z.length; j++){
         z = S.Z[j];
-        var za = ix(z.a), zf = z.f < 0 && A && A[4] ? ix(A[0] - 1) : ix(z.f), zt = ix(z.t), nR = z.R ? z.R.length : 0;
+        var za = ix(z.a), zf = z.f < 0 && A && A[4] ? ix(S.k - 1) : ix(z.f), zt = ix(z.t), nR = z.R ? z.R.length : 0;
         var nS = nR + (z.f < 0 && A && !A[4] ? 1 : 0);
         if(za > der || (zf >= 0 && (zf < prem || !r.cassees))) continue;
         var xa = g.x(za), x0 = Math.max(F.gauche, xa), xe = zf >= 0 ? Math.min(g.x(zf), F.droite) : F.droite;
