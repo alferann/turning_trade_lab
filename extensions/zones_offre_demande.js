@@ -455,17 +455,20 @@ function brique(g, i, b){
 // Memorise par barre en cours et derniere bougie du graphe, sur les graphes en temps seulement.
 // ponytail: sur ticks, volume et range, relu a chaque image (trous du direct et reponses de TT qui
 // expirent) ; un cache par etat de trousTicks si cela coute un jour.
-function enCours(g0, g, n, tf, RL, D0, Td){
-  var bl = g.barre(n - 1), pl = g.barre(n - 2), b0 = g0.barre((g0.n | 0) - 1);
-  if(!bl || bl._trou || !pl || pl._trou || !b0){ C.attK = ''; return null; }
-  var cle = [n, cleBarre(bl), cleBarre(b0), C.ri].join('|');
+// Toutes les barres de detection closes (nf = n, minutes du replay en retard sur le graphe) : la
+// derniere bougie du graphe tient lieu de barre en cours.
+function enCours(g0, g, n, nf, tf, RL, D0, Td){
+  var b0 = g0.barre((g0.n | 0) - 1), bl = nf < n ? g.barre(n - 1) : b0, pl = g.barre(nf - 1);
+  if(!bl || (bl._trou && nf < n) || !pl || pl._trou || !b0){ C.attK = ''; return null; }
+  var cle = [n, nf, cleBarre(bl), cleBarre(b0), C.ri].join('|');
   if(tf && C.attK === cle) return C.att;
   var sa = sautEntre(g, pl, bl, tf, Td);
   if(sa === null){ C.attK = ''; return undefined; }
   var d0 = dateDe(b0), m0 = arrondi(D0 + +b0.m), e = 0, nul = false, vu = null, A = null;
-  for(var k = C.ri; k < RL.length && !avant(d0, m0, RL[k].seance, RL[k].min); k++){ vu = RL[k]; if(vu.e === null) nul = true; else e += vu.e; }
-  if(sa) A = [n - 1, 0, '', 0, true];
-  else if(vu && (nul || e)) A = [n - 1, e, vu.seance, vu.min, nul];
+  // Bougie provisoire du replay avant son premier echange : la bascule n'est pas encore atteinte.
+  for(var k = C.ri; !b0._trou && k < RL.length && !avant(d0, m0, RL[k].seance, RL[k].min); k++){ vu = RL[k]; if(vu.e === null) nul = true; else e += vu.e; }
+  if(sa) A = [nf, 0, '', 0, true];
+  else if(vu && (nul || e)) A = [nf, e, vu.seance, vu.min, nul];
   C.attK = cle;
   return A;
 }
@@ -474,11 +477,15 @@ function lire(g0, g, r, t0){
   var A = Math.max(1, Math.round(+r.atr) || 14), K = +r.depart || 1.5, Q = (+r.corps || 60) / 100, M = Math.max(1, Math.round(+r.baseMax) || 5);
   var J = Math.max(1, Math.round(+r.jambe) || 3), N = Math.max(1, Math.round(+r.clotures) || 2);
   var sig = [g.sym, g.tf, g.seance, ROUL.sig].concat(ob ? ['ob', SW] : [A, K, Q, M, J, N]).join('|');
-  if(!C || C.sig !== sig || n - 1 < C.k || (C.k > 0 && cleBarre(g.barre(C.k - 1)) !== C.der)) neuf(sig);
+  // Derniere barre lue a sa cloture. Sur l'unite de detection, une bougie du graphe qui commence a sa
+  // fin ou apres la dit close : en replay, les minutes s'arretent a la derniere minute entiere.
+  var nf = n - 1, bv = g !== g0 && n > 0 ? g.barre(n - 1) : null, bc = bv ? g0.barre((g0.n | 0) - 1) : null;
+  if(bv && bc && tf && !avant(dateDe(bc), arrondi(+bc.m), dateDe(bv), arrondi(+bv.m + tf))) nf = n;
+  if(!C || C.sig !== sig || nf < C.k || (C.k > 0 && cleBarre(g.barre(C.k - 1)) !== C.der)) neuf(sig);
   var Td = {}, s0 = C.k, i, RL = ROUL.L, D0 = debutSeance(g0);
   C.px = /^\d+(rng|rev|rk)$/.test(String(g.tf));
   C.attente = false;
-  for(i = C.k; i < n - 1; i++){
+  for(i = C.k; i < nf; i++){
     if(i > s0 && !(i & 31) && maintenant() - t0 > BUDGET_MS) break;
     var b = g.barre(i), p = i > 0 ? g.barre(i - 1) : null;
     var trou = !b || b._trou || !(isFinite(b.o) && isFinite(b.h) && isFinite(b.l) && isFinite(b.c));
@@ -491,8 +498,8 @@ function lire(g0, g, r, t0){
     if(!trou && !neutre){ vie(b, i, N); if(ob) swings(g, i, SW); else detecte(g, i, A, K, Q, M, J); }
     C.k = i + 1; C.der = cleBarre(b);
   }
-  C.pret = C.k >= n - 1;
-  C.att = C.pret && n > 1 ? enCours(g0, g, n, tf, RL, D0, Td) : (C.attK = '', null);
+  C.pret = C.k >= nf;
+  C.att = C.pret && nf > 0 ? enCours(g0, g, n, nf, tf, RL, D0, Td) : (C.attK = '', null);
   if(C.att === undefined){ C.att = null; C.pret = false; C.attente = true; }
   C.V = g === g0 ? null : g;
   if(!C.pret && !C.attente) redessiner();

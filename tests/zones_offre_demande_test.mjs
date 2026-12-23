@@ -821,3 +821,46 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   tout(T3, g(B3, { tf: '500t' }));
   assert.ok(minuteries.some(ms => ms > 15000), 'réveil programmé après la réponse provisoire');
 }
+
+// 21. Seventh reading (2026-12-23), replay on 20 minutes under a 1H chart, the minutes one behind the
+// chart: a 20-minute bar whose end the chart's candle has passed is closed and read; a missing business
+// day between it and the candle stops the zones; the replay's provisional candle before its first
+// trade does not reach the roll. Each drawn as once the minute arrives.
+{
+  const E1 = 65.25;
+  const SESSu = R.map((s, q) => ({ date: JOURS[q], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const q = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== q) out.push({ _date: s.date, m: q, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const sh = b => ({ m: b.m, o: b.o + E1, h: b.h + E1, l: b.l + E1, c: b.c + E1 });
+  // Labels on the 1H chart whose last candle is the new contract's first, minutes up to `jusque`.
+  const etiq = (S, d0, jusque, prov = false) => {
+    const premier = S.find(s => s.date === d0).bars[0], av = S.filter(s => s.date < d0);
+    const H1 = [...agr(av, 60), Object.assign({ _date: d0 }, sh(premier), prov ? { _trou: true, _enCours: true } : {})];
+    const T = ROULE([{ jour: d0, seance: d0, min_et: -360, de: 'ESZ6', vers: 'ESH7', ecart: E1, minutes: 1400 }], { caSessJouees: () => jusque, SESSION_START_MIN: -360 });
+    const E = [], G = g(H1, { tf: 60, ctx: { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} }, etiquette: p => E.push(p) });
+    tout(T, G, avec({ axe: true })); T.dessine(G, avec({ axe: true }));
+    return { E: E.sort(), jeu: Array.from(T.calcul(G, avec({ axe: true })).Z).filter(z => z.f < 0) };
+  };
+  const avecMinute = (S, d0) => [...S.filter(s => s.date < d0), { date: d0, bars: [sh(S.find(s => s.date === d0).bars[0])] }];
+  // The last 20-minute bar of the day before closes, with the one before it, under a demand zone in play.
+  const d0 = JOURS[2], dv = JOURS[1], B20 = agr(SESSu.filter(s => s.date <= dv), 20), Z20 = net(tout(frais(), g(B20, { tf: 20 })).Z);
+  const y = Z20.find(z => z.dem && z.f < 0 && z.k < B20.length - 3);
+  assert.ok(y, 'une zone de demande en jeu à la fin de la veille');
+  const S2 = SESSu.map(s => s.date !== dv ? s : { date: s.date, bars: s.bars.map((b, j) => {
+    const last = s.bars.at(-1).m, w = Math.floor(last / 20) * 20, f1 = s.bars.findLast(x => x.m < w);
+    return b === s.bars.at(-1) || b === f1 ? Object.assign({}, b, { c: y.lo - 1, l: Math.min(b.l, y.lo - 1) }) : b; }) });
+  const lag = etiq(S2, d0, S2.filter(s => s.date < d0)), plein = etiq(S2, d0, avecMinute(S2, d0));
+  assert.ok(!plein.jeu.some(z => z.a === y.a && z.dem), 'la zone casse sur les deux dernières barres de la veille');
+  assert.deepEqual(lag.E, plein.E, 'minutes en retard : dernière barre de la veille lue, même dessin');
+  // Missing business day between the last minutes and the chart's candle.
+  const q3 = [2, 3].find(q => JOURS[q] && net(tout(frais(), g(agr(SESSu.filter(s => s.date < JOURS[q - 1]), 20), { tf: 20 })).Z).some(z => z.f < 0));
+  assert.ok(q3, 'une séance après laquelle une zone reste en jeu');
+  const d3 = JOURS[q3], S3 = SESSu.filter(s => s.date !== JOURS[q3 - 1]), l3 = etiq(S3, d3, S3.filter(s => s.date < d3)), p3 = etiq(S3, d3, avecMinute(S3, d3));
+  assert.ok(l3.jeu.length, 'des zones en jeu avant le jour manquant (21)');
+  assert.deepEqual(l3.E, p3.E, 'minutes en retard et jour manquant : même dessin');
+  assert.deepEqual(l3.E, [], 'jour manquant : aucune étiquette');
+  // Provisional candle before its first trade: labels still at birth prices.
+  const l4 = etiq(SESSu, d0, SESSu.filter(s => s.date < d0), true);
+  assert.ok(l4.jeu.length, 'des zones en jeu à la bougie provisoire');
+  assert.deepEqual(l4.E, l4.jeu.map(z => z.dem ? z.hi : z.lo).sort(), 'bougie provisoire : roulement pas encore atteint');
+}
