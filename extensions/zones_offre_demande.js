@@ -209,8 +209,8 @@ function agreger(S, U){
     var b = B[i];
     if(!b || !(isFinite(b.o) && isFinite(b.h) && isFinite(b.l) && isFinite(b.c))) continue;
     var k = Math.floor(+b.m / U) * U;
-    if(!cur || cur.m !== k){ cur = {_date:d, m:k, o:+b.o, h:+b.h, l:+b.l, c:+b.c}; out.push(cur); }
-    else { if(+b.h > cur.h) cur.h = +b.h; if(+b.l < cur.l) cur.l = +b.l; cur.c = +b.c; }
+    if(!cur || cur.m !== k){ cur = {_date:d, m:k, o:+b.o, h:+b.h, l:+b.l, c:+b.c, mf:+b.m}; out.push(cur); }
+    else { if(+b.h > cur.h) cur.h = +b.h; if(+b.l < cur.l) cur.l = +b.l; cur.c = +b.c; cur.mf = +b.m; }
   }
   return out;
 }
@@ -312,7 +312,7 @@ function avant(d1, m1, d2, m2){ return d1 < d2 || (d1 === d2 && m1 < m2); }
 // image, reprise tant que la derniere barre lue reste a son index.
 // Un etat par unite (ETATS), `C` celui en cours de lecture. `sw` : swings des blocs d'ordres.
 var C = null, ETATS = {};
-function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, js:-1, nj:-1, att:null, attK:'', sw:{os:0}, pret:false, attente:false}; }
+function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, js:-1, jd:0, nj:-1, att:null, attK:'', sw:{os:0}, pret:false, attente:false}; }
 function fermer(i){
   for(var j = 0; j < C.act.length; j++){ C.act[j].f = i; C.act[j].u = true; }
   C.act = [];
@@ -437,13 +437,18 @@ function roule(g, i, b, tf, RL, D0){
 }
 // Le saut de prix du roulement pose d'un coup des briques a l'heure de la premiere barre du nouveau
 // contrat : neutres (`nj` la derniere lue), la detection repart apres. La derniere de cette heure se
-// poursuit sur les echanges suivants : lue, comme une barre seule a cette heure. Jugee a la lecture
-// de la barre close, la suivante connue : meme resultat barre par barre et d'un coup. Ticks et volume
-// n'ont pas ces briques, plusieurs barres y partagent une heure.
+// poursuit sur les echanges suivants : lue, comme une barre seule a cette heure. Les briques du saut
+// avancent toutes dans son sens (`jd`, celui de la premiere) ; une barre de cette heure qui recule ou
+// stagne est un vrai echange, lue, et la suite aussi. Jugee a la lecture de la barre close, la suivante
+// connue : meme resultat barre par barre et d'un coup. Ticks et volume n'ont pas ces briques.
+// ponytail: une vraie barre du meme instant dans le sens du saut reste prise pour une brique ; seul le
+// fil des echanges les separerait.
 function meme(a, b){ return !!a && !!b && dateDe(a) === dateDe(b) && +a.m === +b.m; }
 function brique(g, i, b){
   if(C.js < 0 || i < C.js) return false;
-  if((i === C.js || i === C.nj + 1) && meme(b, g.barre(C.js)) && meme(g.barre(i + 1), b)){ C.nj = i; C.seg = Math.max(C.seg, i + 1); return true; }
+  var p = g.barre(i - 1);
+  if(i === C.js) C.jd = p ? Math.sign(b.c - p.c) : 0;
+  if((i === C.js || i === C.nj + 1) && C.jd && p && C.jd * (b.c - p.c) > 0 && meme(b, g.barre(C.js)) && meme(g.barre(i + 1), b)){ C.nj = i; C.seg = Math.max(C.seg, i + 1); return true; }
   C.js = -1;
   return false;
 }
@@ -467,8 +472,8 @@ function enCours(g0, g, n, nf, tf, RL, D0, Td){
   if(sa === null){ C.attK = ''; return undefined; }
   var d0 = dateDe(b0), m0 = arrondi(D0 + +b0.m), e = 0, nul = false, vu = null, A = null;
   // Atteinte par la bougie du graphe (pas la provisoire du replay avant son premier echange) ou par
-  // la barre de detection en cours, qui peut commencer apres l'ouverture de la bougie.
-  var dl = dateDe(bl), ml = arrondi(D0 + +bl.m), atteint = function(x){
+  // la barre de detection en cours, a sa derniere minute (`mf`).
+  var dl = dateDe(bl), ml = arrondi(D0 + +(bl.mf != null ? bl.mf : bl.m)), atteint = function(x){
     return (!b0._trou && !avant(d0, m0, x.seance, x.min)) || (nf < n && !avant(dl, ml, x.seance, x.min));
   };
   for(var k = C.ri; k < RL.length && atteint(RL[k]); k++){ vu = RL[k]; if(vu.e === null) nul = true; else e += vu.e; }

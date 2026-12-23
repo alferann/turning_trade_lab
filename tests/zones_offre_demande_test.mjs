@@ -911,3 +911,42 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   assert.deepEqual(enCours.E, clos.E, 'barre de 30 min du nouveau contrat en cours : même dessin qu\'une fois close');
   assert.ok(!avantR.E.some(p => enCours.E.includes(p)), 'sans écart : zones arrêtées dès la barre en cours');
 }
+
+// 24. Tenth reading (2026-12-23): 2H chart, automatic 45 minutes, roll without a spread inside a
+// 45-minute bar and a 2H candle (19:00 ET in the 18:45 bar in the reading, here the first such minute
+// crossed by a zone in play): from the first minute of the new contract, zones in play stop as they
+// will once that bar closes.
+{
+  const SESSu = R.map((s, q) => ({ date: JOURS[q], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const q = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== q) out.push({ _date: s.date, m: q, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const B45 = agr(SESSu, 45), Z45 = net(tout(frais(), g(B45, { tf: 45 })).Z);
+  let d2, M;
+  for (const d of JOURS.slice(1)) for (let m = 5; m < 1300 && !d2; m += 5) {
+    const i = m % 45 && m % 120 ? B45.findIndex(b => b._date === d && b.m + 45 > m) : -1;
+    if (i > 0 && Z45.some(z => z.k < i - 1 && (z.f < 0 || z.f > i + 1))) { d2 = d; M = m; }
+  }
+  assert.ok(d2, 'une zone de 45 min en jeu à une bascule dans une barre de 45 min (24)');
+  const l2 = [{ jour: d2, seance: d2, min_et: -360 + M, de: 'ESZ6', vers: 'ESH7', ecart: null, minutes: null }], fin45 = Math.ceil(M / 45) * 45;
+  const jusque = fin => SESSu.filter(s => s.date <= d2).map(s => s.date < d2 ? s : { date: s.date, bars: s.bars.filter(b => b.m < fin) });
+  const vu = fin => { const S = jusque(fin), E = [], G = g(agr(S, 120), { tf: 120, ctx: { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} }, etiquette: p => E.push(p) }), T = ROULE(l2, { RAW_SESS: S, SESSION_START_MIN: -360 });
+    tout(T, G, avec({ axe: true })); T.dessine(G, avec({ axe: true })); return E.sort(); };
+  const avantR = vu(M), enCours = vu(Math.min(M + 6, fin45)), clos = vu(fin45 + 5);
+  assert.ok(avantR.length, 'des étiquettes avant 19:00 ET (24)');
+  assert.deepEqual(enCours, clos, 'barre de 45 min mixte en cours : arrêt dès la première minute du nouveau contrat');
+}
+
+// 25. Tenth reading (2026-12-23): range bars of real trades at the jump's time, after the bricks, going
+// back down under a shifted demand zone in play: read, the zone breaks on the second.
+{
+  const E1 = 65.25, Z0 = zones(bars), fin = z => z.f < 0 ? N - 2 : z.f, s1 = R[0].bars.length, s2 = s1 + R[1].bars.length;
+  const s0 = [s1, s2, s2 + R[2].bars.length].find(s => Z0.some(z => z.dem && z.k < s - 1 && fin(z) > s + 4));
+  const y = Z0.find(z => z.dem && z.k < s0 - 1 && fin(z) > s0 + 4), B = decale(bars, [{ i: s0, e: E1 }]), k = 12, c0 = bars[s0 - 1].c;
+  const br = Array.from({ length: k }, (_, j) => ({ _date: B[s0]._date, m: B[s0].m, o: c0 + 5.25 * j, h: c0 + 5.25 * (j + 1), l: c0 + 5.25 * j, c: c0 + 5.25 * (j + 1) }));
+  const cb = y.lo + E1 - 1, x = { _date: B[s0]._date, m: B[s0].m, o: cb + 1, h: cb + 1, l: cb, c: cb };
+  assert.ok(cb < br.at(-1).c, 'les vraies barres reculent après les briques');
+  const Bx = [...B.slice(0, s0), ...br, x, Object.assign({}, x), ...B.slice(s0)];
+  const Zx = Array.from(tout(ROULE([entree(B, s0, E1)]), g(Bx, { tf: '1rng' })).Z);
+  assert.ok(Zx.some(z => z.a === y.a && z.dem && z.f === s0 + k + 1), 'range : vraies barres à l\'heure du saut lues, la zone casse');
+  assert.ok(!Zx.some(z => z.k >= s0 && z.k < s0 + k), 'range : aucune zone née des briques du saut');
+}
