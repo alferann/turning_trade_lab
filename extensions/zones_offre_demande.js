@@ -180,7 +180,8 @@ function sautEntre(g, p, b, tf, Td){
   if(tf) return nv ? +p.m + tf < finSeance(g, dp) - TOL || +b.m > TOL : +b.m - +p.m > tf + TOL;
   var T = Td[d] !== undefined ? Td[d] : (Td[d] = trousTicks(g, d));
   // ponytail: les trous du direct apparus apres la lecture d'une barre ne la relisent pas ; ils tombent sur les barres a venir.
-  if(T === null) return null;
+  // Seance encore en lecture chez TT (reponse provisoire, redemandee apres 15 s) : attendre, pas un trou.
+  if(T === null || T.exp) return null;
   var a0 = nv ? 0 : +p.m;
   return !T.ok || T.t.some(function(h){ return h[1] > a0 && h[0] <= +b.m; });
 }

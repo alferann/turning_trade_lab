@@ -763,3 +763,21 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   assert.ok(appels >= 2, 'trous de la séance relus après 15 s');
   assert.deepEqual(over(D3.Q, i3).filter(v => j3.some(z => z.hi === v || z.hi + E1 === v)).sort(), j3.map(z => z.hi + E1).sort(), 'réponse complète : zones décalées');
 }
+
+// 19. Fifth reading (2026-12-23): a bar closing while TT still answers « being read » for its session
+// is not read as a gap; the study waits, masked, and once the answer is whole the zones are those of a
+// fresh compute, shifted at the roll.
+{
+  const E1 = 65.25, d3 = JOURS[2], i3 = bars.findIndex(b => b._date === d3), B3 = decale(bars, [{ i: i3, e: E1 }]).slice(0, i3 + 3);
+  const liste = [Object.assign(entree(B3, i3, E1), { min_et: -360 })], G3 = () => g(B3, { tf: '500t' });
+  let t = 1e6, appels = 0;
+  const T = ROULE(liste, { performance: { now: () => t },
+    HFQLiveSeed: { ticksJour: ({ day }) => ({ then(f) { f(day !== d3 ? { ok: true, trous: [] } : ++appels === 1 ? { ok: false, enCours: true } : { ok: true, trous: [] }); } }) } });
+  const C = tout(T, G3());
+  assert.ok(C.attente && !C.pret, 'séance encore en lecture : étude en attente');
+  t += 16000;
+  const neuf = netR(tout(ROULE(liste), G3()).Z), Z = netR(tout(T, G3()).Z);
+  assert.ok(appels >= 2, 'séance relue après 15 s (19)');
+  assert.deepEqual(Z, neuf, 'réponse complète : zones d\'un calcul neuf');
+  assert.ok(Z.some(z => z.f < 0 && z.R.length === 1 && z.R[0][0] === i3), 'une zone en jeu décalée au roulement');
+}
