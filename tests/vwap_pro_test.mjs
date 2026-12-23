@@ -12,6 +12,11 @@ const HFQSessions = (() => { const c = {}; vm.runInContext(fs.readFileSync(path.
 const DB = path.join(process.env.TT_DATA || path.join(process.env.HOME, '.local/share/TurningTrade'), '_footprint_db_rec_ES.json');
 
 const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
+// The archive grows live and may end with sessions joined late (recording started mid-session), which the study
+// rightly masks: the history is cut after the last session that, like the one before it, opens within the hour.
+const kFin = db.sessions.findLastIndex((s, k) => k > 0 && s.bars[0].m < 60 && db.sessions[k - 1].bars[0].m < 60);
+assert.ok(kFin > 0, 'deux séances entamées dans l\'heure à la suite dans l\'archive');
+db.sessions = db.sessions.slice(0, kFin + 1);
 const bars = [];
 for (const s of db.sessions) for (const b of s.bars) bars.push(Object.assign({ _date: s.date, v: b.lv.reduce((a, l) => a + l[1] + l[2], 0) }, b));
 const N = bars.length, tick = db.tick;

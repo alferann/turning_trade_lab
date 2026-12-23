@@ -15,6 +15,11 @@ const DB = path.join(process.env.TT_DATA || path.join(process.env.HOME, '.local/
 const PAYLOAD = process.env.TT_PAYLOAD || '/usr/lib/TurningTrade Terminal/payload';
 
 const db = JSON.parse(fs.readFileSync(DB, 'utf8'));
+// The archive grows live and may end with sessions joined late (recording started mid-session), which the study
+// rightly marks partial: the history is cut after the last session that, like the one before it, opens within the hour.
+const kFin = db.sessions.findLastIndex((s, k) => k > 0 && s.bars[0].m < 60 && db.sessions[k - 1].bars[0].m < 60);
+assert.ok(kFin > 0, 'deux séances entamées dans l\'heure à la suite dans l\'archive');
+db.sessions = db.sessions.slice(0, kFin + 1);
 const bars = [];
 for (const s of db.sessions) for (const b of s.bars) bars.push(Object.assign({ _date: s.date }, b));
 const last = db.sessions[db.sessions.length - 1], iLast = bars.length - last.bars.length;
