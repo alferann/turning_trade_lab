@@ -986,3 +986,32 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   const Zm = Array.from(tout(ROULE(lm), g(Bm, { tf: '1rng' })).Z);
   assert.ok(Zm.some(z => z.a === y.a && z.dem && z.f === s0 + 1), 'range, saut dans une barre mixte : vraies barres lues, la zone casse');
 }
+
+// 27. Twelfth reading (2026-12-23). Detection timeframe: a session whose first minute comes late inside
+// its first bar (4H chart on 90 minutes, first minute at 19:00 ET, in the reading; here a 1H chart on
+// 20 minutes, first minute at 18:15, the first 20-minute bar still opening at 18:00) is a gap, seen at the
+// minute: zones in play stop before it, nothing is shifted across it. Tick chart switched from RTH to ETH
+// while TT's answer for RTH is pending: arriving late, it does not overwrite the ETH holes.
+{
+  const E1 = 65.25;
+  const SESSu = R.map((s, q) => ({ date: JOURS[q], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const q = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== q) out.push({ _date: s.date, m: q, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const A20 = agr(SESSu, 20), Z20 = net(tout(frais(), g(A20, { tf: 20 })).Z);
+  const q = [1, 2, 3].find(k => { const i = A20.findIndex(b => b._date === JOURS[k]); return i > 0 && Z20.some(z => z.k < i - 1 && (z.f < 0 || z.f > i + 1)); });
+  assert.ok(q, 'une zone de 20 min en jeu à travers une ouverture (27)');
+  const d = JOURS[q], S = SESSu.map(s => s.date < d ? s : { date: s.date, bars: s.bars.filter(b => s.date > d || b.m >= 15).map(b => ({ m: b.m, o: b.o + E1, h: b.h + E1, l: b.l + E1, c: b.c + E1 })) });
+  const T = ROULE([{ jour: d, seance: d, min_et: -345, de: 'ESZ6', vers: 'ESH7', ecart: E1, minutes: 1300 }], { RAW_SESS: S, SESSION_START_MIN: -360 });
+  const Z = Array.from(tout(T, g(agr(S, 60), { tf: 60 })).Z), i0 = agr(S, 20).findIndex(b => b._date === d);
+  assert.ok(Z.some(z => z.k < i0 && z.u && z.f === i0 - 1), 'ouverture en retard : zones arrêtées avant la séance');
+  assert.ok(!Z.some(z => z.k < i0 && (z.f < 0 || z.f >= i0)), 'ouverture en retard : aucune zone décalée à travers');
+  // RTH then ETH on one tick chart, answers arriving in the other order.
+  const d3 = JOURS[2], att = { rth: [], eth: [] };
+  const lent = { HFQLiveSeed: { ticksJour: ({ day, session }) => ({ then(f) { if (day !== d3) f({ ok: true, trous: [] }); else att[session].push(f); } }) } };
+  const T2 = frais(lent), Grth = g(bars, { tf: '500t', seance: 'rth' }), Geth = g(bars, { tf: '500t' });
+  tout(T2, Grth); tout(T2, Geth);
+  assert.deepEqual([att.rth.length, att.eth.length], [1, 1], 'les deux réponses en attente');
+  const k3 = bars.findIndex(b => b._date === d3) + 200;
+  att.eth.forEach(f => f({ ok: true, trous: [[bars[k3 - 1].m + 0.5, bars[k3].m]] })); att.rth.forEach(f => f({ ok: true, trous: [] }));
+  assert.deepEqual(net(tout(T2, Geth).Z), attendu(bars, [k3]), 'réponse RTH tardive : trous ETH gardés');
+}

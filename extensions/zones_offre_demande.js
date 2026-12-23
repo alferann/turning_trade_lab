@@ -118,8 +118,9 @@ function trousTicks(g, date){
   var LS = typeof HFQLiveSeed !== 'undefined' ? HFQLiveSeed : null;
   if(!LS || typeof LS.ticksJour !== 'function' || !date) return (TROUS.J[date] = {ok:true, t:[]});
   TROUS.J[date] = null;
-  var sync = true, fini = function(r){
-    TROUS.J[date] = r && r.ok ? {ok:r.complet !== false || (r.trous || []).length > 0, t:r.trous || []}
+  // Reponse ecrite dans le cache de sa seance : elle peut arriver apres un passage RTH / ETH.
+  var J0 = TROUS.J, sync = true, fini = function(r){
+    J0[date] = r && r.ok ? {ok:r.complet !== false || (r.trous || []).length > 0, t:r.trous || []}
       : r && r.enCours ? {ok:false, t:[], exp:maintenant() + 15000} : {ok:false, t:[]};
     if(r && r.enCours && typeof setTimeout === 'function') setTimeout(redessiner, 15100);
     if(!sync) redessiner();
@@ -178,7 +179,12 @@ function finSeance(g, date){
 function sautEntre(g, p, b, tf, Td){
   var d = dateDe(b), dp = dateDe(p), nv = d !== dp;
   if(nv && ouvresEntre(dp, d)) return true;
-  if(tf) return nv ? +p.m + tf < finSeance(g, dp) - TOL || +b.m > TOL : +b.m - +p.m > tf + TOL;
+  // Barres de l'unite de detection : a la minute pres (une seance entamee en retard ne se voit pas a
+  // l'ouverture de sa premiere barre).
+  if(tf){
+    var pf = p.mf != null ? +p.mf + 1 : +p.m + tf, bi = b.mi != null ? +b.mi : +b.m;
+    return nv ? pf < finSeance(g, dp) - TOL || bi > TOL : bi - pf > TOL;
+  }
   var T = Td[d] !== undefined ? Td[d] : (Td[d] = trousTicks(g, d));
   // ponytail: les trous du direct apparus apres la lecture d'une barre ne la relisent pas ; ils tombent sur les barres a venir.
   // Seance encore en lecture chez TT (reponse provisoire, redemandee apres 15 s) : attendre, pas un trou.
@@ -209,8 +215,9 @@ function agreger(S, U){
     var b = B[i];
     if(!b || !(isFinite(b.o) && isFinite(b.h) && isFinite(b.l) && isFinite(b.c))) continue;
     var k = Math.floor(+b.m / U) * U;
-    if(!cur || cur.m !== k){ cur = {_date:d, m:k, o:+b.o, h:+b.h, l:+b.l, c:+b.c, mf:+b.m}; out.push(cur); }
-    else { if(+b.h > cur.h) cur.h = +b.h; if(+b.l < cur.l) cur.l = +b.l; cur.c = +b.c; cur.mf = +b.m; }
+    // mi, mf : premiere et derniere minute ; tr : trou de plus de TOL minutes dans la barre.
+    if(!cur || cur.m !== k){ cur = {_date:d, m:k, o:+b.o, h:+b.h, l:+b.l, c:+b.c, mi:+b.m, mf:+b.m}; out.push(cur); }
+    else { if(+b.h > cur.h) cur.h = +b.h; if(+b.l < cur.l) cur.l = +b.l; cur.c = +b.c; if(+b.m - cur.mf - 1 > TOL) cur.tr = true; cur.mf = +b.m; }
   }
   return out;
 }
@@ -468,7 +475,7 @@ function enCours(g0, g, n, nf, tf, RL, D0, Td){
   if(!bl || (bl._trou && nf < n) || !pl || pl._trou || !b0){ C.attK = ''; return null; }
   var cle = [n, nf, cleBarre(bl), bl.mf, cleBarre(b0), !!b0._trou, C.ri].join('|');
   if(tf && C.attK === cle) return C.att;
-  var sa = sautEntre(g, pl, bl, tf, Td);
+  var sa = bl.tr || sautEntre(g, pl, bl, tf, Td);
   if(sa === null){ C.attK = ''; return undefined; }
   var d0 = dateDe(b0), m0 = arrondi(D0 + +b0.m), e = 0, nul = false, vu = null, A = null;
   // Atteinte par la bougie du graphe (pas la provisoire du replay avant son premier echange) ou par
@@ -498,7 +505,7 @@ function lire(g0, g, r, t0){
   for(i = C.k; i < nf; i++){
     if(i > s0 && !(i & 31) && maintenant() - t0 > BUDGET_MS) break;
     var b = g.barre(i), p = i > 0 ? g.barre(i - 1) : null;
-    var trou = !b || b._trou || !(isFinite(b.o) && isFinite(b.h) && isFinite(b.l) && isFinite(b.c));
+    var trou = !b || b._trou || b.tr || !(isFinite(b.o) && isFinite(b.h) && isFinite(b.l) && isFinite(b.c));
     var saut = !trou && p && !p._trou ? sautEntre(g, p, b, tf, Td) : false;
     if(saut === null){ C.attente = true; break; }
     if(trou || saut){ fermer(i - 1); C.seg = trou ? i + 1 : i; C.sw = {os:0}; }
