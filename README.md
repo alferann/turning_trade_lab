@@ -25,6 +25,7 @@
 | Ouverture et clôture du jour | `extensions/ouverture_cloture.js` | Ouverture de la séance du jour et clôture de la séance précédente (celle du jour une fois close), ETH ou RTH, jusqu'au bord droit | [`docs/ouverture_cloture.md`](docs/ouverture_cloture.md) |
 | Flux de moyennes mobiles | `extensions/flux_mm.js` | Moyenne rapide et lente des clôtures (simple, exponentielle ou pondérée), traits et zone entre elles en vert quand la rapide est au-dessus, en rouge sinon | [`docs/flux_mm.md`](docs/flux_mm.md) |
 | Zones d'offre et de demande | `extensions/zones_offre_demande.js` | Zones d'offre et de demande, modèle base + départ ou blocs d'ordres façon LuxAlgo, cherchées sur une unité plus fine que le graphe (auto, fixe ou plusieurs superposées), prolongées jusqu'à leur cassure, atténuées une fois testées | [`docs/zones_offre_demande.md`](docs/zones_offre_demande.md) |
+| VWAP précédent | `extensions/vwap_precedent.js` | VWAP de la séance, de la semaine et du mois précédents (pdVWAP, pwVWAP, pmVWAP), en traits horizontaux sur la période en cours ; masqué si la période précédente est incomplète | [`docs/vwap_precedent.md`](docs/vwap_precedent.md) |
 
 ## Installer
 
@@ -94,6 +95,7 @@ Third-party studies for [Turning Trade](https://turningtrade.com), the futures t
 | Daily Open/Close | `extensions/ouverture_cloture.js` | Open of the day's session and close of the previous one (the day's own once closed), ETH or RTH, to the right edge | [`docs/ouverture_cloture.md`](docs/ouverture_cloture.md) |
 | Moving Average Flow | `extensions/flux_mm.js` | Fast and slow moving averages of the closes (simple, exponential or weighted), lines and the zone between them green when the fast one is above, red otherwise | [`docs/flux_mm.md`](docs/flux_mm.md) |
 | Supply & Demand Zones | `extensions/zones_offre_demande.js` | Supply and demand zones, base + departure model or LuxAlgo-style order blocks, searched on a finer timeframe than the chart (auto, fixed or several stacked), extended until broken, dimmed once tested | [`docs/zones_offre_demande.md`](docs/zones_offre_demande.md) |
+| Prior VWAP | `extensions/vwap_precedent.js` | VWAP of the previous session, week and month (pdVWAP, pwVWAP, pmVWAP), as horizontal lines over the current period; hidden when the previous period is incomplete | [`docs/vwap_precedent.md`](docs/vwap_precedent.md) |
 
 The getting-started guides are in French first, then in English.
 
