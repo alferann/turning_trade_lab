@@ -198,7 +198,8 @@ function base(x, Q, p){ x = vraie(x, p); return Math.abs(x.c - x.o) <= Q * (x.h 
 // Une seance garde ses barres par unite tant que sa derniere minute ne change pas.
 var UNI = {memo:typeof WeakMap !== 'undefined' ? new WeakMap() : null, U:{}};
 function seancesMinute(){
-  try{ if(typeof caSessJouees === 'function'){ var s = caSessJouees(); if(s && s.length) return s; } }catch(_){}
+  // Vide au debut d'un replay : rien de joue encore, pas RAW_SESS qui tient la suite.
+  try{ if(typeof caSessJouees === 'function'){ var s = caSessJouees(); if(s) return s; } }catch(_){}
   try{ if(typeof RAW_SESS !== 'undefined' && RAW_SESS && RAW_SESS.length) return RAW_SESS; }catch(_){}
   return null;
 }
@@ -465,8 +466,12 @@ function enCours(g0, g, n, nf, tf, RL, D0, Td){
   var sa = sautEntre(g, pl, bl, tf, Td);
   if(sa === null){ C.attK = ''; return undefined; }
   var d0 = dateDe(b0), m0 = arrondi(D0 + +b0.m), e = 0, nul = false, vu = null, A = null;
-  // Bougie provisoire du replay avant son premier echange : la bascule n'est pas encore atteinte.
-  for(var k = C.ri; !b0._trou && k < RL.length && !avant(d0, m0, RL[k].seance, RL[k].min); k++){ vu = RL[k]; if(vu.e === null) nul = true; else e += vu.e; }
+  // Atteinte par la bougie du graphe (pas la provisoire du replay avant son premier echange) ou par
+  // la barre de detection en cours, qui peut commencer apres l'ouverture de la bougie.
+  var dl = dateDe(bl), ml = arrondi(D0 + +bl.m), atteint = function(x){
+    return (!b0._trou && !avant(d0, m0, x.seance, x.min)) || (nf < n && !avant(dl, ml, x.seance, x.min));
+  };
+  for(var k = C.ri; k < RL.length && atteint(RL[k]); k++){ vu = RL[k]; if(vu.e === null) nul = true; else e += vu.e; }
   if(sa) A = [nf, 0, '', 0, true];
   else if(vu && (nul || e)) A = [nf, e, vu.seance, vu.min, nul];
   C.attK = cle;

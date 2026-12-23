@@ -882,3 +882,32 @@ const entree = (B, i, e, vers = 'ESH7') => ({ jour: B[i]._date, seance: B[i]._da
   const nais = a.jeu.map(z => z.dem ? z.hi : z.lo).sort();
   assert.deepEqual([a.E, b.E, c.E], [nais, a.jeu.map(z => (z.dem ? z.hi : z.lo) + E1).sort(), nais], 'même étude : provisoire, premier échange, retour avant');
 }
+
+// 23. Ninth reading (2026-12-23). Replay start, nothing played yet (caSessJouees empty): nothing read
+// from RAW_SESS, which holds what comes next. 2H chart searched on 30 minutes, roll without a spread at
+// 19:00 ET inside the 18:00 candle: once the first 30-minute bar of the new contract forms, zones in play
+// are stopped, as once it closes.
+{
+  const E1 = 65.25;
+  const SESSu = R.map((s, q) => ({ date: JOURS[q], bars: s.bars.map(b => ({ m: b.m, o: b.o, h: b.h, l: b.l, c: b.c })) }));
+  const agr = (S, U) => S.flatMap(s => { const out = []; for (const b of s.bars) { const q = Math.floor(b.m / U) * U, c = out.at(-1);
+    if (!c || c.m !== q) out.push({ _date: s.date, m: q, o: b.o, h: b.h, l: b.l, c: b.c }); else { c.h = Math.max(c.h, b.h); c.l = Math.min(c.l, b.l); c.c = b.c; } } return out; });
+  const dessin = (T, H, tf, r) => { const E = [], G = g(H, { tf, ctx: { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {} }, etiquette: p => E.push(p) });
+    tout(T, G, r); T.dessine(G, r); return { E: E.sort(), jeu: Array.from(T.calcul(G, r).Z).filter(z => z.f < 0) }; };
+  // Replay start: the chart shows its first candle, the minutes list is empty.
+  const d1 = JOURS[1], liste = [{ jour: d1, seance: d1, min_et: -360, de: 'ESZ6', vers: 'ESH7', ecart: E1, minutes: 1400 }];
+  const SESS = SESSu.map(s => s.date < d1 ? s : { date: s.date, bars: s.bars.map(b => ({ m: b.m, o: b.o + E1, h: b.h + E1, l: b.l + E1, c: b.c + E1 })) });
+  const H0 = agr(SESS, 60).slice(0, 1), r0 = dessin(ROULE(liste, { caSessJouees: () => [], RAW_SESS: SESS, SESSION_START_MIN: -360 }), H0, 60, avec({ axe: true }));
+  assert.deepEqual([r0.E, r0.jeu.length], [[], 0], 'début du replay : rien lu de la suite');
+  // 30-minute detection, roll without a spread at minute 60 of a session crossed by a zone in play.
+  const B30 = agr(SESSu, 30), Z30 = net(tout(frais(), g(B30, { tf: 30 })).Z);
+  const d2 = JOURS.slice(1).find(d => { const i = B30.findIndex(b => b._date === d && b.m === 60); return i > 0 && Z30.some(z => z.k < i - 1 && (z.f < 0 || z.f > i + 1)); });
+  assert.ok(d2, 'une zone de 30 min en jeu à 19:00 ET');
+  const l2 = [{ jour: d2, seance: d2, min_et: -300, de: 'ESZ6', vers: 'ESH7', ecart: null, minutes: null }];
+  const jusque = fin => SESSu.filter(s => s.date <= d2).map(s => s.date < d2 ? s : { date: s.date, bars: s.bars.filter(b => b.m < fin) });
+  const vu = fin => { const S = jusque(fin); return dessin(ROULE(l2, { RAW_SESS: S, SESSION_START_MIN: -360 }), agr(S, 120), 120, avec({ axe: true, unite: 30 })); };
+  const avantR = vu(55), enCours = vu(65), clos = vu(95);
+  assert.ok(avantR.jeu.length && avantR.E.length, 'des zones en jeu avant 19:00 ET');
+  assert.deepEqual(enCours.E, clos.E, 'barre de 30 min du nouveau contrat en cours : même dessin qu\'une fois close');
+  assert.ok(!avantR.E.some(p => enCours.E.includes(p)), 'sans écart : zones arrêtées dès la barre en cours');
+}
