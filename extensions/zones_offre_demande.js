@@ -309,7 +309,7 @@ function avant(d1, m1, d2, m2){ return d1 < d2 || (d1 === d2 && m1 < m2); }
 // image, reprise tant que la derniere barre lue reste a son index.
 // Un etat par unite (ETATS), `C` celui en cours de lecture. `sw` : swings des blocs d'ordres.
 var C = null, ETATS = {};
-function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, sw:{os:0}, pret:false, attente:false}; }
+function neuf(sig){ C = {sig:sig, k:0, der:'', P:[0], Z:[], act:[], seg:0, ri:0, nj:-1, att:null, sw:{os:0}, pret:false, attente:false}; }
 function fermer(i){
   for(var j = 0; j < C.act.length; j++){ C.act[j].f = i; C.act[j].u = true; }
   C.act = [];
@@ -404,23 +404,35 @@ function calcul(g0, r){
 // contrat commence a la suivante, la barre ou TT pose son trait. Ecart mesure : les zones en jeu sont
 // decalees a partir de cette barre ; sans ecart, elles s'arretent a la barre d'avant i. Dans les deux
 // cas, base, depart, range moyen et swings repartent du nouveau contrat. Rend vrai si i est neutre.
-function roule(g, i, b, tf, RL, D0){
-  var d = dateDe(b), m0 = D0 + +b.m, q = g.barre(i + 1);
-  var m1 = tf ? m0 + tf : q && dateDe(q) === d ? D0 + +q.m : m0;
-  var e = 0, nul = false, mixte = false, vu = null;
-  while(C.ri < RL.length){
-    var x = RL[C.ri];
+// Minutes arrondies au millionieme : sur 2s, `m` vaut 59.99999999999999 pour 60.
+function arrondi(x){ return Math.round(x * 1e6) / 1e6; }
+// Roulements passes a la barre i depuis le rang ri, sans rien changer a l'etat.
+function bascule(g, i, b, tf, RL, D0, ri){
+  var d = dateDe(b), m0 = arrondi(D0 + +b.m), q = g.barre(i + 1);
+  var m1 = tf ? arrondi(m0 + tf) : q && dateDe(q) === d ? arrondi(D0 + +q.m) : m0;
+  var o = {ri:ri, e:0, nul:false, mixte:false, vu:null};
+  while(o.ri < RL.length){
+    var x = RL[o.ri];
     if(!avant(x.seance, x.min, d, m1) && avant(d, m0, x.seance, x.min)) break;
-    vu = x; mixte = avant(d, m0, x.seance, x.min);
-    if(x.e === null) nul = true; else e += x.e;
-    C.ri++;
+    o.vu = x; o.mixte = avant(d, m0, x.seance, x.min);
+    if(x.e === null) o.nul = true; else o.e += x.e;
+    o.ri++;
   }
-  if(!vu) return false;
-  var is = mixte ? i + 1 : i;
-  if(nul) fermer(i - 1);
-  else if(e) for(var j = 0; j < C.act.length; j++){ var z = C.act[j]; z.e += e; (z.R || (z.R = [])).push([is, z.e, vu.seance, vu.min]); }
-  C.seg = Math.max(C.seg, is); C.sw = {os:0};
-  return mixte;
+  return o;
+}
+// Renko et range : le saut de prix pose d'un coup des briques a l'heure de la premiere du nouveau
+// contrat, toutes neutres (`nj` la derniere) ; une seule brique a cette heure reste lue.
+function roule(g, i, b, tf, RL, D0){
+  var o = bascule(g, i, b, tf, RL, D0, C.ri);
+  if(!o.vu) return false;
+  C.ri = o.ri;
+  var is = o.mixte ? i + 1 : i, c = g.barre(is), j = is + 1, q;
+  if(c) while((q = g.barre(j)) && dateDe(q) === dateDe(c) && +q.m === +c.m) j++;
+  if(j - 1 > is) C.nj = j - 1;
+  if(o.nul) fermer(i - 1);
+  else if(o.e) for(j = 0; j < C.act.length; j++){ var z = C.act[j]; z.e += o.e; (z.R || (z.R = [])).push([is, z.e, o.vu.seance, o.vu.min]); }
+  C.seg = Math.max(C.seg, is, C.nj + 1); C.sw = {os:0};
+  return o.mixte;
 }
 function lire(g0, g, r, t0){
   var n = g.n | 0, tf = dureeTf(g.tf), ob = r.methode === 'lux', SW = Math.max(1, Math.round(+r.swing) || 10);
@@ -437,12 +449,16 @@ function lire(g0, g, r, t0){
     var saut = !trou && p && !p._trou ? sautEntre(g, p, b, tf, Td) : false;
     if(saut === null){ C.attente = true; break; }
     if(trou || saut){ fermer(i - 1); C.seg = trou ? i + 1 : i; C.sw = {os:0}; }
-    var neutre = b && C.ri < RL.length ? roule(g, i, b, tf, RL, D0) : false;
+    var neutre = (b && C.ri < RL.length ? roule(g, i, b, tf, RL, D0) : false) || i <= C.nj;
     C.P[i + 1] = C.P[i] + (trou ? 0 : b.h - b.l);
     if(!trou && !neutre){ vie(b, i, N); if(ob) swings(g, i, SW); else detecte(g, i, A, K, Q, M, J); }
     C.k = i + 1; C.der = cleBarre(b);
   }
   C.pret = C.k >= n - 1;
+  // Barre en cours, premiere du nouveau contrat : palier provisoire [barre, ecart, seance, minute ET,
+  // sans ecart], pose au dessin sur les zones en jeu ; il devient reel a sa cloture.
+  var bl = C.pret && n > 0 && C.ri < RL.length ? g.barre(n - 1) : null, o = bl && !bl._trou ? bascule(g, n - 1, bl, tf, RL, D0, C.ri) : null;
+  C.att = o && o.vu && !o.mixte && (o.nul || o.e) ? [n - 1, o.e, o.vu.seance, o.vu.min, o.nul] : null;
   C.V = g === g0 ? null : g;
   if(!C.pret && !C.attente) redessiner();
 }
@@ -503,24 +519,27 @@ HFQExt.etude({
         if(P.M !== M){ var m = P[3] - D0, j = indexDe(g, P[2], m), c = g.barre(j); P.M = M; P.j = c && dateDe(c) === P[2] && +c.m === m ? j : j + 1; }
         return P.j;
       }; })(M);
+      // Bord gauche d'une bougie, ou TT pose le trait du roulement.
+      var gl = function(i){ var x = g.x(i); return x - (g.x(i + 1) - x) / 2; }, A = S.att;
       for(j = 0; j < S.Z.length; j++){
         z = S.Z[j];
-        var za = ix(z.a), zf = ix(z.f), zt = ix(z.t), nR = z.R ? z.R.length : 0;
+        var za = ix(z.a), zf = z.f < 0 && A && A[4] ? ix(A[0] - 1) : ix(z.f), zt = ix(z.t), nR = z.R ? z.R.length : 0;
+        var nS = nR + (z.f < 0 && A && !A[4] ? 1 : 0);
         if(za > der || (zf >= 0 && (zf < prem || !r.cassees))) continue;
         var xa = g.x(za), x0 = Math.max(F.gauche, xa), xe = zf >= 0 ? Math.min(g.x(zf), F.droite) : F.droite;
         var xt = zt >= 0 ? Math.min(Math.max(g.x(zt), x0), xe) : xe, k = (z.dem ? 'd' : 'o') + q;
         // Un morceau par contrat : au prix de naissance jusqu'au premier roulement, puis decale de chaque ecart.
-        for(var p = 0, pf = -1; p <= nR; p++){
-          var dz = p ? z.R[p - 1][1] : 0, pd = pf;
-          pf = p < nR ? ixR(z.R[p]) : -1;
+        for(var p = 0, pf = -1; p <= nS; p++){
+          var dz = !p ? 0 : p <= nR ? z.R[p - 1][1] : z.e + A[1], pd = pf;
+          pf = p < nS ? ixR(p < nR ? z.R[p] : A) : -1;
           var yh = g.y(z.hi + dz), yb = g.y(z.lo + dz);
           if(yb < F.haut || yh > F.bas) continue;
-          var p0 = p ? Math.max(x0, g.x(pd)) : x0, p1 = pf >= 0 ? Math.min(xe, g.x(pf)) : xe, h = Math.max(1, yb - yh);
+          var p0 = p ? Math.max(x0, gl(pd)) : x0, p1 = pf >= 0 ? Math.min(xe, gl(pf)) : xe, h = Math.max(1, yb - yh);
           var pt = Math.min(Math.max(xt, p0), p1);
           if(pt > p0) (L[k + 'F'] || (L[k + 'F'] = {c:z.dem ? r.demandeC : r.offreC, o:op * f, R:[]})).R.push(p0, yh, pt - p0, h);
           if(p1 > pt) (L[k + 'T'] || (L[k + 'T'] = {c:z.dem ? r.demandeC : r.offreC, o:opT * f, R:[]})).R.push(pt, yh, p1 - pt, h);
           if(!p && r.noms && xa >= F.gauche && h >= 9 * e) noms.push([xa + 2 * e, yh + 1 * e, z.typ + nu, z.dem]);
-          if(p === nR && r.axe && zf < 0 && g.etiquette) etiqAxe(g, (z.dem ? z.hi : z.lo) + dz, {couleur:z.dem ? r.demandeC : r.offreC, texte:tr(z.dem ? 'Zone de demande' : 'Zone d\'offre') + nu});
+          if(p === nS && r.axe && zf < 0 && g.etiquette) etiqAxe(g, (z.dem ? z.hi : z.lo) + dz, {couleur:z.dem ? r.demandeC : r.offreC, texte:tr(z.dem ? 'Zone de demande' : 'Zone d\'offre') + nu});
         }
       }
     }
